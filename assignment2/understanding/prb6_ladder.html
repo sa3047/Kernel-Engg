@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Problem 6: The Matmul Ladder at Three Shapes — Visual Guide</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --card-border: #2c3b52;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --accent: #312e81;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f43f5e;
+      --chart-1: #38bdf8;
+      --chart-2: #34d399;
+      --chart-3: #fbbf24;
+      --chart-4: #a78bfa;
+      --chart-5: #f472b6;
+      --chart-6: #22d3ee;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px 40px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    code {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      background: rgba(148, 163, 184, 0.14);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: var(--foreground);
+    }
+    .container { max-width: 1020px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .header {
+      display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+      gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+    }
+    .kicker { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--primary); }
+    .header h1 { margin: 2px 0 4px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; color: var(--muted-foreground); font-size: 14px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px;
+      border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+      color: var(--foreground); font-family: var(--font); font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: border-color 140ms ease, background 140ms ease;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--primary); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary, .pill-active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .btn-soft { background: var(--content); }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .panel-box {
+      background: var(--content); border: 1px solid var(--card-border); border-radius: 10px; padding: 12px;
+    }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--card-border); border-radius: 8px; padding: 10px;
+    }
+    .step-nav { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; white-space: nowrap; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+    .split-12 { display: grid; grid-template-columns: 1fr; gap: 14px; }
+    @media (min-width: 860px) {
+      .split-12 { grid-template-columns: 7fr 5fr; }
+      .split-12-flip { grid-template-columns: 5fr 7fr; }
+    }
+    .rung-tabs { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+    @media (max-width: 640px) { .rung-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .sm-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
+    .sm-cell {
+      border-radius: 5px; text-align: center; padding: 4px 0; font-family: var(--mono);
+      font-size: 12px; font-weight: 700; border: 1px solid var(--border);
+    }
+    .bar-track {
+      height: 12px; border-radius: 999px; background: var(--card);
+      border: 1px solid var(--card-border); overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 250ms ease; }
+    .muted { color: var(--muted-foreground); }
+    .mono { font-family: var(--mono); }
+    .hidden { display: none !important; }
+    .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--card-border); text-align: left; }
+    th.num, td.num { text-align: right; }
+    .footer { display: flex; align-items: center; justify-content: space-between; padding-top: 8px; border-top: 1px solid var(--border); }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700;
+      background: var(--card); border: 1px solid var(--border);
+    }
+    .text-xs { font-size: 12px; }
+    .text-sm { font-size: 13px; }
+    .section-title { margin: 2px 0 4px; font-size: 18px; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <div class="kicker">Assignment 2 · Part B · Problem 6 Background</div>
+        <h1>Climbing the Matmul Ladder at Three Shapes</h1>
+        <p>Why we need a roofline, a 7-rung bottleneck ladder, and a 132-SM grid map before solving 6(a), 6(b), and 6(c).</p>
+      </div>
+      <button id="toggleGlossary" type="button" class="btn">Plain-English Word Key</button>
+    </header>
+
+    <section id="glossaryPanel" class="card hidden">
+      <div class="row-between">
+        <span class="kicker">Glossary — Problem 6 Terms</span>
+        <span class="text-xs muted">H100 SXM · FP32 CUDA Cores · Y = XW</span>
+      </div>
+      <div class="grid-3 text-xs">
+        <div class="panel-box">
+          <strong>Share of cuBLAS</strong>
+          <div class="muted" style="margin-top:4px;"><code>cuBLAS_time / your_time</code>. <code>50%</code> means you take twice as long; <code>100%</code> matches cuBLAS.</div>
+        </div>
+        <div class="panel-box">
+          <strong>Roofline Time</strong>
+          <div class="muted" style="margin-top:4px;">Speed-of-light lower bound: <code>max(Bytes / 3.35 TB/s, FLOPs / 66.9 TFLOP/s)</code>.</div>
+        </div>
+        <div class="panel-box">
+          <strong>Arithmetic Intensity (AI)</strong>
+          <div class="muted" style="margin-top:4px;"><code>FLOPs / Bytes</code>. Above the ridge (~19.97 FLOP/B), math is the ceiling; below it, HBM bandwidth is.</div>
+        </div>
+        <div class="panel-box">
+          <strong>blk/SM (Occupancy Limit)</strong>
+          <div class="muted" style="margin-top:4px;">Blocks one SM can hold simultaneously (capped by registers, shared memory, 2,048 threads, or 32 blocks).</div>
+        </div>
+        <div class="panel-box">
+          <strong>Wave &amp; Tail Effect</strong>
+          <div class="muted" style="margin-top:4px;">132 SMs execute waves of blocks. Launching 96 blocks leaves 36 SMs idle (27.3% lost silicon).</div>
+        </div>
+        <div class="panel-box">
+          <strong>SM Quadrant (4 per SM)</strong>
+          <div class="muted" style="margin-top:4px;">Each H100 SM has 4 quadrants. A 4-warp block gives only <strong>1 warp per quadrant</strong>—no spare warp to hide stalls.</div>
+        </div>
+      </div>
+    </section>
+
+    <nav aria-label="Guide Steps" class="step-nav">
+      <button data-step="0" class="btn tab-btn btn-primary">1. Why Problem 6 Exists</button>
+      <button data-step="1" class="btn tab-btn">2. 6(a): Roofline Explorer</button>
+      <button data-step="2" class="btn tab-btn">3. 6(a)–(b): The 7-Rung Ladder</button>
+      <button data-step="3" class="btn tab-btn">4. 6(c): 132 SMs &amp; Wave Map</button>
+      <button data-step="4" class="btn tab-btn">5. Solve Roadmap</button>
+    </nav>
+
+    <!-- STEP 1 -->
+    <section id="step-0" class="card step-panel">
+      <div>
+        <div class="kicker">Step 1 of 5 · The Core Tension</div>
+        <h2 class="section-title">One weight matrix W, three wildly different output shapes Y = XW</h2>
+        <p class="text-sm muted" style="margin:0;">
+          In Qwen3-8B's MLP up-projection, <code>W</code> is fixed at <code>4,096 × 12,288</code> (201.3 MB — 4× the 50 MB L2 cache). Only token count <code>M</code> changes: from a thin strip at <code>M = 128</code> to a tall slab at <code>M = 8,192</code>.
+        </p>
+      </div>
+
+      <div class="panel-box table-wrap">
+        <svg viewBox="0 0 760 275" style="width:100%; min-width:600px; height:auto;" role="img" aria-label="Proportional matrix sizes">
+          <rect x="40" y="25" width="330" height="110" rx="4" fill="var(--card)" stroke="var(--chart-2)" stroke-width="2" />
+          <text x="205" y="75" text-anchor="middle" fill="var(--foreground)" font-size="13" font-weight="700">W: 4,096 × 12,288 (201.3 MB)</text>
+          <text x="205" y="96" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Shared across all 3 shapes (4× the 50 MB L2)</text>
+          <text x="205" y="16" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">N = 12,288 columns</text>
+          <text x="28" y="84" text-anchor="end" fill="var(--muted-foreground)" font-size="12">K</text>
+
+          <rect x="40" y="155" width="330" height="4" fill="var(--chart-3)" />
+          <text x="382" y="161" fill="var(--chart-3)" font-size="12" font-weight="700">M = 128 (Small · Decode batch): 12.9 GFLOP · 96 blocks @ 128×128</text>
+
+          <rect x="40" y="172" width="330" height="18" rx="2" fill="var(--card)" stroke="var(--chart-2)" stroke-width="1.5" />
+          <text x="382" y="185" fill="var(--chart-2)" font-size="12" font-weight="700">M = 1,024 (Medium · Prompt chunk): 103 GFLOP · 768 blocks @ 128×128</text>
+
+          <rect x="40" y="202" width="330" height="58" rx="3" fill="var(--card)" stroke="var(--chart-1)" stroke-width="2" />
+          <text x="205" y="229" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="700">Y = XW (M = 8,192 · tall slab)</text>
+          <text x="205" y="247" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">64× taller than M = 128</text>
+          <text x="382" y="228" fill="var(--chart-1)" font-size="12" font-weight="700">M = 8,192 (Large · Full prompt): 825 GFLOP · 6,144 blocks @ 128×128</text>
+          <text x="382" y="246" fill="var(--muted-foreground)" font-size="12">Plenty of work to saturate all 132 SMs across many waves</text>
+        </svg>
+      </div>
+
+      <div class="grid-3 text-xs">
+        <div class="panel-box">
+          <div class="row-between" style="margin-bottom:6px;">
+            <span class="badge" style="color:var(--chart-1);">6(a) · 2 pts</span>
+            <span class="muted">Before running</span>
+          </div>
+          <strong style="font-size:14px;">Why predict + compute the roofline?</strong>
+          <p class="muted" style="margin:6px 0 0;">Sets the physical speed limit from Table 1 and forces a hypothesis: big tiles improve data reuse, so shouldn't <code>k7</code> always reach the highest share of cuBLAS?</p>
+        </div>
+        <div class="panel-box">
+          <div class="row-between" style="margin-bottom:6px;">
+            <span class="badge" style="color:var(--chart-2);">6(b) · 4 pts</span>
+            <span class="muted">Measure ladder</span>
+          </div>
+          <strong style="font-size:14px;">Why find the biggest rung per shape?</strong>
+          <p class="muted" style="margin:6px 0 0;">Each rung removes one bottleneck (coalescing → SMEM reuse → HBM AI → SMEM reads → float4 → warp tiling). Measuring all 7 reveals which bottleneck dominated at each shape.</p>
+        </div>
+        <div class="panel-box">
+          <div class="row-between" style="margin-bottom:6px;">
+            <span class="badge" style="color:var(--chart-3);">6(c) · 4 pts</span>
+            <span class="muted">Explain M=128</span>
+          </div>
+          <strong style="font-size:14px;">Why compare blocks against 132 SMs?</strong>
+          <p class="muted" style="margin:6px 0 0;">At <code>M = 128</code>, <code>128 × 128</code> tiles produce only <strong>96 blocks</strong> for <strong>132 SMs</strong>! Comparing block counts against 132 SMs and <code>blk/SM</code> explains why bigger tiles stop paying.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 2 -->
+    <section id="step-1" class="card step-panel hidden">
+      <div class="row-between">
+        <div>
+          <div class="kicker">Step 2 of 5 · Background for Problem 6(a)</div>
+          <h2 class="section-title">H100 FP32 Roofline: Are all three shapes compute-bound?</h2>
+        </div>
+        <div class="controls">
+          <button data-m="128" class="btn roof-btn pill-active">M = 128</button>
+          <button data-m="1024" class="btn roof-btn btn-soft">M = 1,024</button>
+          <button data-m="8192" class="btn roof-btn btn-soft">M = 8,192</button>
+        </div>
+      </div>
+      <p class="text-sm muted" style="margin:0;">
+        Table 1 gives H100 an FP32 peak of <code>66.9 TFLOP/s</code> and HBM3 bandwidth of <code>3.35 TB/s</code>, meeting at the <strong>ridge point</strong> <code>66.9 / 3.35 ≈ 19.97 FLOP/byte</code>.
+      </p>
+
+      <div class="split-12">
+        <div class="panel-box table-wrap">
+          <svg viewBox="0 0 540 285" style="width:100%; min-width:440px; height:auto;" role="img" aria-label="H100 FP32 Roofline">
+            <line x1="65" y1="230" x2="515" y2="230" stroke="var(--border)" stroke-width="1" />
+            <line x1="65" y1="175" x2="515" y2="175" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1" />
+            <line x1="65" y1="120" x2="515" y2="120" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1" />
+            <line x1="65" y1="65" x2="515" y2="65" stroke="var(--border)" stroke-dasharray="3 3" stroke-width="1" />
+            <text x="58" y="234" text-anchor="end" fill="var(--muted-foreground)" font-size="12">1</text>
+            <text x="58" y="144" text-anchor="end" fill="var(--muted-foreground)" font-size="12">10</text>
+            <text x="58" y="65" text-anchor="end" fill="var(--foreground)" font-size="12" font-weight="700">66.9</text>
+            <text x="16" y="145" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" transform="rotate(-90 16 145)">TFLOP/s (log)</text>
+            <text x="80" y="250" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">1</text>
+            <text x="195" y="250" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">10</text>
+            <text x="230" y="250" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">20</text>
+            <text x="310" y="250" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">100</text>
+            <text x="425" y="250" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">1,000</text>
+            <text x="290" y="272" text-anchor="middle" fill="var(--muted-foreground)" font-size="12">Arithmetic Intensity (FLOP / byte, log scale)</text>
+            <polyline points="80,183 230,61 505,61" fill="none" stroke="var(--foreground)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+            <line x1="230" y1="61" x2="230" y2="230" stroke="var(--warning)" stroke-dasharray="4 4" stroke-width="1.5" />
+            <text x="236" y="48" fill="var(--warning)" font-size="12" font-weight="700">Ridge ≈ 19.97 FLOP/B</text>
+            <text x="498" y="48" text-anchor="end" fill="var(--muted-foreground)" font-size="12">Compute Ceiling: 66.9 TFLOP/s</text>
+            <text x="108" y="135" fill="var(--muted-foreground)" font-size="12" transform="rotate(-39 108 135)">3.35 TB/s HBM</text>
+            <g id="pt-128" style="cursor:pointer;">
+              <line x1="286" y1="61" x2="286" y2="230" stroke="var(--chart-3)" stroke-dasharray="2 3" stroke-width="1.5" />
+              <circle cx="286" cy="61" r="7" fill="var(--chart-3)" stroke="var(--background)" stroke-width="2" />
+              <text x="286" y="88" text-anchor="middle" fill="var(--chart-3)" font-size="12" font-weight="700">M=128 (61.4)</text>
+            </g>
+            <g id="pt-1024" style="cursor:pointer;">
+              <line x1="377" y1="61" x2="377" y2="230" stroke="var(--chart-2)" stroke-dasharray="2 3" stroke-width="1.5" />
+              <circle cx="377" cy="61" r="7" fill="var(--chart-2)" stroke="var(--background)" stroke-width="2" />
+              <text x="377" y="106" text-anchor="middle" fill="var(--chart-2)" font-size="12" font-weight="700">M=1,024 (384)</text>
+            </g>
+            <g id="pt-8192" style="cursor:pointer;">
+              <line x1="431" y1="61" x2="431" y2="230" stroke="var(--chart-1)" stroke-dasharray="2 3" stroke-width="1.5" />
+              <circle cx="431" cy="61" r="7" fill="var(--chart-1)" stroke="var(--background)" stroke-width="2" />
+              <text x="458" y="88" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">M=8,192 (1,117)</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="panel-box" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="row-between">
+            <span id="roofBadge" class="badge">M = 128</span>
+            <span class="text-xs" style="color:var(--success); font-weight:700;">Compute-Bound Ideal</span>
+          </div>
+          <div class="grid-2 text-xs">
+            <div class="stat-card"><div class="muted">Operations (2MNK)</div><div id="roofFlops" class="mono" style="font-weight:700; font-size:14px;">12.885 GFLOP</div></div>
+            <div class="stat-card"><div class="muted">Min HBM Traffic</div><div id="roofBytes" class="mono" style="font-weight:700; font-size:14px;">209.72 MB</div></div>
+            <div class="stat-card"><div class="muted">Arithmetic Intensity</div><div id="roofAI" class="mono" style="font-weight:700; font-size:14px;">61.44 FLOP/B</div></div>
+            <div class="stat-card"><div class="muted">Memory Time (3.35 TB/s)</div><div id="roofTmem" class="mono" style="font-weight:700; font-size:14px;">62.60 µs</div></div>
+          </div>
+          <div class="stat-card row-between" style="border-color:var(--primary);">
+            <div>
+              <div class="text-xs muted">FP32 Roofline Time = max(t_mem, t_compute)</div>
+              <div id="roofFormula" class="text-xs mono muted">12.885e9 / 66.9e12</div>
+            </div>
+            <div id="roofTime" class="mono" style="font-size:18px; font-weight:700; color:var(--primary);">192.6 µs</div>
+          </div>
+          <button id="toggleWork" type="button" class="btn" style="justify-content:center;">Show / Hide Step-by-Step Arithmetic</button>
+          <div id="roofWork" class="stat-card hidden text-xs mono muted"></div>
+        </div>
+      </div>
+
+      <div class="panel-box text-xs muted">
+        <strong style="color:var(--foreground);">Key intuition for 6(a):</strong> Even <code>M = 128</code> sits past the ideal ridge (<code>61.4 &gt; 19.97</code>), assuming every byte of <code>W</code> is fetched only once. A kernel with small tile reuse (like <code>k3</code> at AI = 8 FLOP/B) falls below the ridge and stays memory-bound—and at <code>M = 128</code> (<code>192.6 µs</code>), any tail or low-occupancy stall hurts its % of cuBLAS far more than at <code>M = 8,192</code> (<code>12,326 µs</code>).
+      </div>
+    </section>
+
+    <!-- STEP 3 -->
+    <section id="step-2" class="card step-panel hidden">
+      <div>
+        <div class="kicker">Step 3 of 5 · Background for 6(a) &amp; 6(b)</div>
+        <h2 class="section-title">The 7-Rung Bottleneck Ladder (Lecture Sizes)</h2>
+        <p class="text-sm muted" style="margin:0;">Click each rung to inspect its exact configuration in <code>a2.py</code>, which bottleneck it fixes, and what remains.</p>
+      </div>
+
+      <div id="rungTabs" class="rung-tabs"></div>
+
+      <div class="split-12 split-12-flip">
+        <div class="panel-box" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="row-between">
+            <h3 id="rungTitle" style="margin:0; font-size:16px;">k1: Naive</h3>
+            <span id="rungConfig" class="badge mono">32×32</span>
+          </div>
+          <div class="grid-2 text-xs">
+            <div class="stat-card"><div class="muted">Threads / Block</div><div id="rungThreads" class="mono" style="font-weight:700;">—</div></div>
+            <div class="stat-card"><div class="muted">SMEM / Block</div><div id="rungSmem" class="mono" style="font-weight:700;">—</div></div>
+            <div class="stat-card"><div class="muted">FMAs / HBM Value</div><div id="rungHbmReuse" class="mono" style="font-weight:700;">—</div></div>
+            <div class="stat-card"><div class="muted">SMEM Reads / FMA</div><div id="rungSmemReads" class="mono" style="font-weight:700;">—</div></div>
+          </div>
+          <div class="stat-card text-xs" style="display:flex; flex-direction:column; gap:6px;">
+            <div><strong style="color:var(--success);">What it fixes:</strong> <span id="rungFixes" class="muted"></span></div>
+            <div><strong style="color:var(--warning);">Bottleneck left:</strong> <span id="rungLeft" class="muted"></span></div>
+          </div>
+        </div>
+
+        <div class="panel-box" style="display:flex; flex-direction:column; gap:14px;">
+          <div class="kicker muted">Relative Bottleneck Pressure (lower = solved)</div>
+          <div class="text-xs">
+            <div class="row-between" style="margin-bottom:4px;"><span>1. Global Memory (HBM) Traffic &amp; Coalescing</span><span id="barHbmLabel" class="mono muted"></span></div>
+            <div class="bar-track"><div id="barHbm" class="bar-fill" style="background:var(--chart-1);"></div></div>
+          </div>
+          <div class="text-xs">
+            <div class="row-between" style="margin-bottom:4px;"><span>2. Shared Memory Reads per FMA</span><span id="barSmemLabel" class="mono muted"></span></div>
+            <div class="bar-track"><div id="barSmem" class="bar-fill" style="background:var(--chart-2);"></div></div>
+          </div>
+          <div class="text-xs">
+            <div class="row-between" style="margin-bottom:4px;"><span>3. Load Instruction Issue Overhead</span><span id="barInstrLabel" class="mono muted"></span></div>
+            <div class="bar-track"><div id="barInstr" class="bar-fill" style="background:var(--chart-4);"></div></div>
+          </div>
+          <div class="text-xs">
+            <div class="row-between" style="margin-bottom:4px;"><span>4. Small-Shape Under-Occupancy Risk at M = 128</span><span id="barSmallLabel" class="mono muted"></span></div>
+            <div class="bar-track"><div id="barSmall" class="bar-fill" style="background:var(--chart-3);"></div></div>
+          </div>
+          <div class="stat-card text-xs muted">
+            <strong style="color:var(--foreground);">Why cuBLAS still pulls ahead of k7:</strong> cuBLAS uses async global→shared double buffering (computing on chunk <em>k</em> while chunk <em>k+1</em> loads), hiding HBM latency. Our rules forbid double buffering.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 4 -->
+    <section id="step-3" class="card step-panel hidden">
+      <div>
+        <div class="kicker">Step 4 of 5 · Background for Problem 6(c)</div>
+        <h2 class="section-title">132-SM Grid &amp; Wave Visualizer: Why Big Tiles Stop Paying at M = 128</h2>
+        <p class="text-sm muted" style="margin:0;">Pick a shape, a kernel (<code>k3</code>–<code>k7</code>), and adjust <code>blk/SM</code> to see how blocks occupy H100's 132 SMs.</p>
+      </div>
+
+      <div class="panel-box controls text-xs">
+        <div class="controls">
+          <span class="muted" style="font-weight:700;">Shape:</span>
+          <button data-sm="128" class="btn sim-m pill-active">M=128</button>
+          <button data-sm="1024" class="btn sim-m">M=1,024</button>
+          <button data-sm="8192" class="btn sim-m">M=8,192</button>
+        </div>
+        <div class="controls">
+          <span class="muted" style="font-weight:700;">Kernel:</span>
+          <button data-sk="k3" class="btn sim-k">k3 (32×32)</button>
+          <button data-sk="k4" class="btn sim-k">k4 (64×64)</button>
+          <button data-sk="k5" class="btn sim-k">k5 (128×128)</button>
+          <button data-sk="k6" class="btn sim-k">k6 (128×128)</button>
+          <button data-sk="k7" class="btn sim-k pill-active">k7 (128×128)</button>
+        </div>
+        <label class="controls" style="margin-left:auto;">
+          <span class="muted" style="font-weight:700;">blk/SM cap:</span>
+          <input id="blkPerSmSlider" type="range" min="1" max="4" value="2" />
+          <span id="blkPerSmVal" class="mono" style="font-weight:700;">2</span>
+        </label>
+      </div>
+
+      <div class="split-12">
+        <div class="panel-box" style="display:flex; flex-direction:column; gap:8px;">
+          <div class="row-between text-xs">
+            <strong>Wave 1 Across All 132 H100 SMs (11 × 12)</strong>
+            <span class="muted">0 = Idle · &gt;0 = Active blocks</span>
+          </div>
+          <div id="smGrid" class="sm-grid"></div>
+          <div id="smGridCaption" class="text-xs muted"></div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; gap:10px;">
+          <div class="grid-2 text-xs">
+            <div class="panel-box"><div class="muted">Total Blocks</div><div id="statBlocks" class="mono" style="font-size:16px; font-weight:700;">96</div><div id="statGridDim" class="mono muted">96 × 1</div></div>
+            <div class="panel-box"><div class="muted">Active SMs / 132</div><div id="statActiveSms" class="mono" style="font-size:16px; font-weight:700;">96 / 132</div><div id="statIdleSms" style="font-weight:700; color:var(--error);">36 idle</div></div>
+            <div class="panel-box"><div class="muted">Blocks / Active SM</div><div id="statActualBlk" class="mono" style="font-size:16px; font-weight:700;">1 (cap 2)</div><div id="statWaves" class="muted">1 wave</div></div>
+            <div class="panel-box"><div class="muted">Warps / SM Quadrant</div><div id="statQuadWarps" class="mono" style="font-size:16px; font-weight:700;">1.0 warps</div><div id="statQuadNote" style="font-weight:700; color:var(--error);">Zero stall-hiding!</div></div>
+          </div>
+
+          <div class="panel-box table-wrap">
+            <div class="text-xs" style="font-weight:700; margin-bottom:6px;">Block Counts Across Shapes (N = 12,288)</div>
+            <table>
+              <thead>
+                <tr class="muted"><th>Kernel</th><th>Tile</th><th class="num">M=128</th><th class="num">M=1,024</th><th class="num">M=8,192</th></tr>
+              </thead>
+              <tbody class="mono">
+                <tr><td><strong>k3</strong></td><td>32×32</td><td class="num">1,536</td><td class="num">12,288</td><td class="num">98,304</td></tr>
+                <tr><td><strong>k4</strong></td><td>64×64</td><td class="num">384</td><td class="num">3,072</td><td class="num">24,576</td></tr>
+                <tr><td><strong>k5–k7</strong></td><td>128×128</td><td class="num" style="color:var(--error); font-weight:700;">96</td><td class="num">768</td><td class="num">6,144</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- STEP 5 -->
+    <section id="step-4" class="card step-panel hidden">
+      <div>
+        <div class="kicker">Step 5 of 5 · Action Plan</div>
+        <h2 class="section-title">How We Will Solve Problem 6 One Part at a Time</h2>
+        <p class="text-sm muted" style="margin:0;">Write Problem 6(a)'s predictions and roofline math before running Modal, and complete Part A drawings before the matching kernel code.</p>
+      </div>
+      <div class="panel-box text-xs">
+        <strong>1. Problem 6(a) — Predictions &amp; FP32 Roofline (before running):</strong>
+        <div class="muted" style="margin-top:4px;">Predict % of cuBLAS for <code>k3</code>, <code>k6</code>, <code>k7</code> at <code>M=128</code> vs <code>M=8,192</code>, explain why the two columns differ, and verify the roofline arithmetic from Step 2.</div>
+      </div>
+      <div class="panel-box text-xs">
+        <strong>2. Implement Rectangular Kernels k2–k7 &amp; Pass <code>a2.py::check</code>:</strong>
+        <div class="muted" style="margin-top:4px;">Keep <code>M</code>, <code>N</code>, and <code>K</code> distinct (<code>A</code> is <code>M×K</code>, <code>B</code> is <code>K×N</code>, <code>C</code> is <code>M×N</code>). Run <code>modal run a2.py::check</code> until every kernel passes at all three shapes.</div>
+      </div>
+      <div class="panel-box text-xs">
+        <strong>3. Problem 6(b) — Run <code>modal run a2.py::ladder</code> &amp; <code>python plot.py</code>:</strong>
+        <div class="muted" style="margin-top:4px;">Record the table of times and shares of cuBLAS, include <code>figures/ladder.png</code>, and explain which rung gave the biggest jump at each shape using Step 3.</div>
+      </div>
+      <div class="panel-box text-xs">
+        <strong>4. Problem 6(c) — Compare k5, k6, k7 at M = 128 vs 132 SMs:</strong>
+        <div class="muted" style="margin-top:4px;">Plug measured <code>blk/SM</code> values into Step 4's model, list block counts for <code>k3</code>–<code>k7</code> at all 3 shapes, and explain the <code>M=128</code> drop-off (idle SMs, 1 warp/quadrant, wave quantization).</div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <button id="prevStep" type="button" class="btn">← Previous</button>
+      <span id="stepIndicator" class="text-xs mono muted">Step 1 / 5</span>
+      <button id="nextStep" type="button" class="btn btn-primary">Next →</button>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      let currentStep = 0;
+      const totalSteps = 5;
+      const tabBtns = Array.from(document.querySelectorAll(".tab-btn"));
+      const panels = Array.from(document.querySelectorAll(".step-panel"));
+      const prevBtn = document.getElementById("prevStep");
+      const nextBtn = document.getElementById("nextStep");
+      const stepIndicator = document.getElementById("stepIndicator");
+
+      function setStep(idx) {
+        currentStep = Math.max(0, Math.min(totalSteps - 1, idx));
+        panels.forEach((p, i) => p.classList.toggle("hidden", i !== currentStep));
+        tabBtns.forEach((b, i) => b.classList.toggle("btn-primary", i === currentStep));
+        prevBtn.disabled = currentStep === 0;
+        nextBtn.disabled = currentStep === totalSteps - 1;
+        stepIndicator.textContent = `Step ${currentStep + 1} / ${totalSteps}`;
+      }
+
+      tabBtns.forEach((b) => b.addEventListener("click", () => setStep(Number(b.dataset.step))));
+      prevBtn.addEventListener("click", () => setStep(currentStep - 1));
+      nextBtn.addEventListener("click", () => setStep(currentStep + 1));
+
+      document.getElementById("toggleGlossary").addEventListener("click", () => {
+        document.getElementById("glossaryPanel").classList.toggle("hidden");
+      });
+
+      const roofData = {
+        128: {
+          badge: "M = 128 (Small · Decode Batch)",
+          flops: "12.885 GFLOP", bytes: "209.72 MB", ai: "61.44 FLOP/B",
+          tmem: "62.60 µs", formula: "12.885e9 / 66.9e12", time: "192.6 µs",
+          work: [
+            "FLOPs = 2 × 128 × 12,288 × 4,096 = 12,884,901,888 FLOP (12.885 GFLOP)",
+            "Bytes = 4 × (128·4,096 + 4,096·12,288 + 128·12,288) = 209.72 MB",
+            "AI = 12.885 GFLOP / 209.72 MB = 61.44 FLOP/byte (> 19.97 ridge)",
+            "t_mem = 209,715,200 / 3.35e12 = 62.60 µs",
+            "t_compute = 12,884,901,888 / 66.9e12 = 192.60 µs → Roofline = 192.6 µs"
+          ]
+        },
+        1024: {
+          badge: "M = 1,024 (Medium · Prompt Chunk)",
+          flops: "103.08 GFLOP", bytes: "268.44 MB", ai: "384.0 FLOP/B",
+          tmem: "80.13 µs", formula: "103.08e9 / 66.9e12", time: "1,540.8 µs",
+          work: [
+            "FLOPs = 2 × 1,024 × 12,288 × 4,096 = 103,079,215,104 FLOP (103.08 GFLOP)",
+            "Bytes = 4 × (1,024·4,096 + 4,096·12,288 + 1,024·12,288) = 268.44 MB",
+            "AI = 103.08 GFLOP / 268.44 MB = 384.0 FLOP/byte (> 19.97 ridge)",
+            "t_mem = 268,435,456 / 3.35e12 = 80.13 µs",
+            "t_compute = 103,079,215,104 / 66.9e12 = 1,540.80 µs → Roofline = 1,540.8 µs"
+          ]
+        },
+        8192: {
+          badge: "M = 8,192 (Large · Full Prompt)",
+          flops: "824.63 GFLOP", bytes: "738.20 MB", ai: "1,117.1 FLOP/B",
+          tmem: "220.36 µs", formula: "824.63e9 / 66.9e12", time: "12,326.4 µs",
+          work: [
+            "FLOPs = 2 × 8,192 × 12,288 × 4,096 = 824,633,720,832 FLOP (824.63 GFLOP)",
+            "Bytes = 4 × (8,192·4,096 + 4,096·12,288 + 8,192·12,288) = 738.20 MB",
+            "AI = 824.63 GFLOP / 738.20 MB = 1,117.1 FLOP/byte (> 19.97 ridge)",
+            "t_mem = 738,197,504 / 3.35e12 = 220.36 µs",
+            "t_compute = 824,633,720,832 / 66.9e12 = 12,326.36 µs → Roofline = 12,326.4 µs"
+          ]
+        }
+      };
+
+      const roofBtns = Array.from(document.querySelectorAll(".roof-btn"));
+      function selectRoof(m) {
+        const d = roofData[m];
+        roofBtns.forEach((b) => {
+          const active = b.dataset.m === String(m);
+          b.classList.toggle("pill-active", active);
+          b.classList.toggle("btn-soft", !active);
+        });
+        document.getElementById("roofBadge").textContent = d.badge;
+        document.getElementById("roofFlops").textContent = d.flops;
+        document.getElementById("roofBytes").textContent = d.bytes;
+        document.getElementById("roofAI").textContent = d.ai;
+        document.getElementById("roofTmem").textContent = d.tmem;
+        document.getElementById("roofFormula").textContent = d.formula;
+        document.getElementById("roofTime").textContent = d.time;
+        document.getElementById("roofWork").innerHTML = d.work.map((line) => `<div>${line}</div>`).join("");
+        ["128", "1024", "8192"].forEach((key) => {
+          document.getElementById("pt-" + key).style.opacity = key === String(m) ? "1" : "0.4";
+        });
+      }
+      roofBtns.forEach((b) => b.addEventListener("click", () => selectRoof(b.dataset.m)));
+      ["128", "1024", "8192"].forEach((m) => document.getElementById("pt-" + m).addEventListener("click", () => selectRoof(m)));
+      document.getElementById("toggleWork").addEventListener("click", () => document.getElementById("roofWork").classList.toggle("hidden"));
+      selectRoof(128);
+
+      const rungs = [
+        { id: "k1", title: "k1: Naive", config: "32×32 · 1 thread/elem", threads: "1,024 (32 warps)", smem: "0 KB", hbmReuse: "0.5 FMAs/val (0.25 FLOP/B)", smemReads: "0 (all global)", fixes: "Baseline working FP32 matmul.", left: "Uncoalesced global reads and zero shared-memory reuse.", bars: { hbm: [100, "Uncoalesced (worst)"], smem: [0, "N/A (global)"], instr: [100, "2 GMEM loads/FMA"], small: [15, "1,536 blocks (low risk)"] } },
+        { id: "k2", title: "k2: Coalesced GMEM", config: "32×32 · swapped x/y", threads: "1,024 (32 warps)", smem: "0 KB", hbmReuse: "0.5 FMAs/val (0.25 FLOP/B)", smemReads: "0 (all global)", fixes: "Coalesces B reads & C writes across warp lanes (4 sectors/warp).", left: "Still fetches every A and B value from global/L2 per FMA (AI ≈ 0.25 FLOP/B).", bars: { hbm: [78, "Coalesced, 0× reuse"], smem: [0, "N/A (global)"], instr: [100, "2 GMEM loads/FMA"], small: [15, "1,536 blocks (low risk)"] } },
+        { id: "k3", title: "k3: Shared Memory Tile", config: "32×32 · BK=32", threads: "1,024 (32 warps)", smem: "8 KB", hbmReuse: "16 FMAs/val (8 FLOP/B)", smemReads: "2.00 reads/FMA", fixes: "32× reduction in HBM reads via 32×32 SMEM tiles.", left: "AI = 8 FLOP/B (still below 19.97 ridge = memory-bound!) AND 2 SMEM reads/FMA.", bars: { hbm: [42, "16 FMAs/val (AI 8)"], smem: [100, "2.00 reads/FMA"], instr: [95, "2 scalar LDS/FMA"], small: [15, "1,536 blocks (low risk)"] } },
+        { id: "k4", title: "k4: 1D Thread Tile", config: "64×64 · BK=8 · TM=8", threads: "512 (16 warps)", smem: "4 KB", hbmReuse: "32 FMAs/val (16 FLOP/B)", smemReads: "1.125 reads/FMA", fixes: "Doubles HBM reuse (AI=16) and reuses B[k] across TM=8 rows in registers.", left: "AI = 16 FLOP/B (still under 19.97 ridge) and still reads TM values of A per 8 FMAs.", bars: { hbm: [24, "32 FMAs/val (AI 16)"], smem: [56, "1.125 reads/FMA"], instr: [60, "1.125 scalar LDS/FMA"], small: [35, "384 blocks (2.9/SM)"] } },
+        { id: "k5", title: "k5: 2D Outer Product", config: "128×128 · BK=8 · 8×8", threads: "256 (8 warps)", smem: "8 KB", hbmReuse: "64 FMAs/val (32 FLOP/B)", smemReads: "0.25 reads/FMA", fixes: "Pushes AI to 32 FLOP/B (past the 19.97 ridge!) and cuts SMEM reads/FMA by 4.5×.", left: "Scalar loads from GMEM and scalar SMEM reads, plus only 96 blocks at M=128.", bars: { hbm: [12, "64 FMAs/val (AI 32)"], smem: [16, "0.250 reads/FMA"], instr: [40, "0.25 scalar LDS/FMA"], small: [85, "96 blocks (<132 SMs!)"] } },
+        { id: "k6", title: "k6: Vectorized (float4)", config: "128×128 · BK=8 · 8×8", threads: "256 (8 warps)", smem: "8 KB", hbmReuse: "64 FMAs/val (32 FLOP/B)", smemReads: "0.25 vals (0.0625 LDS.128)", fixes: "4× fewer load instructions (float4 GMEM + transposed As in SMEM for LDS.128).", left: "High register pressure limits blk/SM; at M=128 only 96 blocks launch.", bars: { hbm: [10, "64 FMAs/val (float4)"], smem: [16, "0.250 reads/FMA"], instr: [12, "0.0625 LDS.128/FMA"], small: [90, "96 blocks + low blk/SM"] } },
+        { id: "k7", title: "k7: Warp Tiling", config: "128×128 · BK=16 · W64×64 · it4 · 8×4", threads: "128 (4 warps)", smem: "16 KB", hbmReuse: "64 FMAs/val (32 FLOP/B)", smemReads: "0.1875 vals (0.0469 LDS.128)", fixes: "Each thread owns 8×16 = 128 sums across 4 sub-tiles, improving warp-level SMEM reuse.", left: "Only 4 warps/block! At M=128 (96 blocks), active SMs get 1 block = 1 warp/quadrant.", bars: { hbm: [10, "64 FMAs/val (AI 32)"], smem: [12, "0.1875 reads/FMA"], instr: [8, "0.0469 LDS.128/FMA"], small: [100, "96 blks · 1 warp/quad!"] } }
+      ];
+
+      const rungTabsEl = document.getElementById("rungTabs");
+      rungs.forEach((r, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn rung-tab";
+        btn.style.justifyContent = "center";
+        btn.textContent = r.id;
+        btn.addEventListener("click", () => selectRung(idx));
+        rungTabsEl.appendChild(btn);
+      });
+
+      function selectRung(idx) {
+        const r = rungs[idx];
+        document.querySelectorAll(".rung-tab").forEach((b, i) => b.classList.toggle("pill-active", i === idx));
+        document.getElementById("rungTitle").textContent = r.title;
+        document.getElementById("rungConfig").textContent = r.config;
+        document.getElementById("rungThreads").textContent = r.threads;
+        document.getElementById("rungSmem").textContent = r.smem;
+        document.getElementById("rungHbmReuse").textContent = r.hbmReuse;
+        document.getElementById("rungSmemReads").textContent = r.smemReads;
+        document.getElementById("rungFixes").textContent = r.fixes;
+        document.getElementById("rungLeft").textContent = r.left;
+        document.getElementById("barHbm").style.width = r.bars.hbm[0] + "%";
+        document.getElementById("barHbmLabel").textContent = r.bars.hbm[1];
+        document.getElementById("barSmem").style.width = r.bars.smem[0] + "%";
+        document.getElementById("barSmemLabel").textContent = r.bars.smem[1];
+        document.getElementById("barInstr").style.width = r.bars.instr[0] + "%";
+        document.getElementById("barInstrLabel").textContent = r.bars.instr[1];
+        document.getElementById("barSmall").style.width = r.bars.small[0] + "%";
+        document.getElementById("barSmallLabel").textContent = r.bars.small[1];
+      }
+      selectRung(0);
+
+      const N_DIM = 12288, SMS = 132;
+      const kernelSpecs = {
+        k3: { bm: 32, bn: 32, warps: 32, defaultCap: 2 },
+        k4: { bm: 64, bn: 64, warps: 16, defaultCap: 3 },
+        k5: { bm: 128, bn: 128, warps: 8, defaultCap: 2 },
+        k6: { bm: 128, bn: 128, warps: 8, defaultCap: 2 },
+        k7: { bm: 128, bn: 128, warps: 4, defaultCap: 2 }
+      };
+      let simM = 128, simK = "k7";
+      const slider = document.getElementById("blkPerSmSlider");
+      const sliderVal = document.getElementById("blkPerSmVal");
+      const smGrid = document.getElementById("smGrid");
+
+      function renderSim() {
+        const spec = kernelSpecs[simK];
+        const cap = Number(slider.value);
+        sliderVal.textContent = String(cap);
+        const gx = N_DIM / spec.bn, gy = simM / spec.bm, totalBlocks = gx * gy;
+        const waveCap = SMS * cap, wave1Blocks = Math.min(totalBlocks, waveCap), waves = Math.ceil(totalBlocks / waveCap);
+        const base = Math.floor(wave1Blocks / SMS), rem = wave1Blocks % SMS;
+        let activeSms = 0;
+        const cells = [];
+        for (let i = 0; i < SMS; i++) {
+          const b = base + (i < rem ? 1 : 0);
+          if (b > 0) activeSms++;
+          cells.push(b);
+        }
+        smGrid.innerHTML = "";
+        cells.forEach((b, idx) => {
+          const div = document.createElement("div");
+          div.className = "sm-cell";
+          if (b === 0) {
+            div.style.background = "rgba(244, 63, 94, 0.18)";
+            div.style.borderColor = "var(--error)";
+            div.style.color = "var(--error)";
+          } else if (b < cap) {
+            div.style.background = "rgba(251, 191, 36, 0.20)";
+            div.style.borderColor = "var(--warning)";
+          } else {
+            div.style.background = "rgba(52, 211, 153, 0.22)";
+            div.style.borderColor = "var(--success)";
+          }
+          div.title = `SM ${idx}: ${b} block(s) in Wave 1`;
+          div.textContent = String(b);
+          smGrid.appendChild(div);
+        });
+
+        const idleSms = SMS - activeSms;
+        const idlePct = ((idleSms / SMS) * 100).toFixed(1);
+        const avgBlocksActive = activeSms > 0 ? (wave1Blocks / activeSms) : 0;
+        const warpsPerQuad = (avgBlocksActive * spec.warps) / 4;
+
+        document.getElementById("statBlocks").textContent = totalBlocks.toLocaleString();
+        document.getElementById("statGridDim").textContent = `${gx} × ${gy} (${spec.bm}×${spec.bn})`;
+        document.getElementById("statActiveSms").textContent = `${activeSms} / 132`;
+        const idleEl = document.getElementById("statIdleSms");
+        idleEl.textContent = idleSms > 0 ? `${idleSms} SMs idle (${idlePct}%)` : "All 132 SMs active";
+        idleEl.style.color = idleSms > 0 ? "var(--error)" : "var(--success)";
+        document.getElementById("statActualBlk").textContent = `${avgBlocksActive.toFixed(2).replace(/\.00$/, "")} (cap ${cap})`;
+        document.getElementById("statWaves").textContent = `${waves} wave${waves > 1 ? "s" : ""} (cap ${waveCap}/wave)`;
+        document.getElementById("statQuadWarps").textContent = `${warpsPerQuad.toFixed(1)} warps`;
+        const qNote = document.getElementById("statQuadNote");
+        if (warpsPerQuad <= 1.0) { qNote.textContent = "1 warp/quad: zero stall-hiding!"; qNote.style.color = "var(--error)"; }
+        else if (warpsPerQuad < 4.0) { qNote.textContent = "Thin latency hiding"; qNote.style.color = "var(--warning)"; }
+        else { qNote.textContent = "Healthy warp concurrency"; qNote.style.color = "var(--success)"; }
+        document.getElementById("smGridCaption").textContent =
+          `At M=${simM.toLocaleString()} with ${simK} (${spec.warps} warps/block, cap ${cap} blk/SM), Wave 1 schedules ${wave1Blocks} of ${totalBlocks.toLocaleString()} blocks across ${activeSms} SMs.`;
+      }
+
+      document.querySelectorAll(".sim-m").forEach((b) => b.addEventListener("click", () => {
+        simM = Number(b.dataset.sm);
+        document.querySelectorAll(".sim-m").forEach((x) => x.classList.toggle("pill-active", Number(x.dataset.sm) === simM));
+        renderSim();
+      }));
+      document.querySelectorAll(".sim-k").forEach((b) => b.addEventListener("click", () => {
+        simK = b.dataset.sk;
+        slider.value = String(kernelSpecs[simK].defaultCap);
+        document.querySelectorAll(".sim-k").forEach((x) => x.classList.toggle("pill-active", x.dataset.sk === simK));
+        renderSim();
+      }));
+      slider.addEventListener("input", renderSim);
+      renderSim();
+    })();
+  </script>
+</body>
+</html>

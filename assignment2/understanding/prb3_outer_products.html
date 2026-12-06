@@ -1,0 +1,1898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Kernel 5 Visual Guide — Outer Products &amp; 2D Thread Patches (Problem 3)</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #273549;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --t0: #38bdf8; /* sky */
+    --t1: #a78bfa; /* violet */
+    --t2: #34d399; /* emerald */
+    --t3: #fbbf24; /* amber */
+    --a-col: #f43f5e; /* rose */
+    --b-row: #22d3ee; /* cyan */
+    --accent: #6366f1;
+    --radius: 12px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    line-height: 1.5;
+  }
+
+  .container {
+    max-width: 1120px;
+    margin: 0 auto;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 20px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  header h1 {
+    margin: 0 0 6px 0;
+    font-size: 1.55rem;
+    letter-spacing: -0.02em;
+  }
+  header p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .notice {
+    background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.4);
+    color: #c7d2fe;
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 0.85rem;
+    max-width: 420px;
+  }
+
+  /* Tabs */
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 20px;
+  }
+  .tab-btn {
+    background: var(--surface);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+  .tab-btn:hover { color: var(--text); border-color: #64748b; }
+  .tab-btn.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+    box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+  }
+
+  .panel { display: none; }
+  .panel.active { display: block; animation: fadeIn 0.25s ease; }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 20px;
+    margin-bottom: 18px;
+  }
+  .card h2 {
+    margin: 0 0 8px 0;
+    font-size: 1.15rem;
+  }
+  .card .lead {
+    margin: 0 0 16px 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  button.btn {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  button.btn:hover { border-color: #94a3b8; }
+  button.btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+  }
+  button.btn.active-pill {
+    border-color: #fff;
+    box-shadow: 0 0 0 2px rgba(255,255,255,0.18);
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+    gap: 20px;
+    align-items: start;
+  }
+
+  /* Matrix rendering */
+  .matrix-wrap {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .matrix-title {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+  }
+  .matrix-table {
+    border-collapse: separate;
+    border-spacing: 4px;
+  }
+  .matrix-table th {
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    color: var(--muted);
+    font-weight: 600;
+    padding: 2px 6px;
+    text-align: center;
+  }
+  .cell {
+    width: 52px;
+    height: 44px;
+    border-radius: 8px;
+    background: var(--surface-2);
+    border: 2px solid transparent;
+    text-align: center;
+    vertical-align: middle;
+    font-family: var(--mono);
+    font-size: 0.88rem;
+    font-weight: 700;
+    transition: all 0.22s ease;
+    position: relative;
+    cursor: default;
+  }
+  .cell.sm { width: 46px; height: 38px; font-size: 0.8rem; }
+  .cell.xs { width: 38px; height: 32px; font-size: 0.74rem; }
+
+  .cell .sub {
+    display: block;
+    font-size: 0.62rem;
+    font-weight: 500;
+    opacity: 0.8;
+    line-height: 1.05;
+  }
+
+  /* Thread color accents */
+  .t0-bg { background: rgba(56, 189, 248, 0.20); border-color: rgba(56, 189, 248, 0.7); color: #e0f2fe; }
+  .t1-bg { background: rgba(167, 139, 250, 0.22); border-color: rgba(167, 139, 250, 0.75); color: #ede9fe; }
+  .t2-bg { background: rgba(52, 211, 153, 0.20); border-color: rgba(52, 211, 153, 0.7); color: #d1fae5; }
+  .t3-bg { background: rgba(251, 191, 36, 0.20); border-color: rgba(251, 191, 36, 0.7); color: #fef3c7; }
+  .dimmed { opacity: 0.26; transform: scale(0.95); }
+  .pop { transform: scale(1.07); box-shadow: 0 0 0 3px rgba(255,255,255,0.22); z-index: 2; }
+
+  .hl-a {
+    background: rgba(244, 63, 94, 0.28) !important;
+    border-color: var(--a-col) !important;
+    color: #ffe4e6 !important;
+    transform: scale(1.05);
+  }
+  .hl-b {
+    background: rgba(34, 211, 238, 0.26) !important;
+    border-color: var(--b-row) !important;
+    color: #cffafe !important;
+    transform: scale(1.05);
+  }
+  .hl-prod {
+    background: rgba(99, 102, 241, 0.28) !important;
+    border-color: #818cf8 !important;
+    color: #eef2ff !important;
+  }
+  .hl-circle {
+    box-shadow: 0 0 0 3px var(--t1), inset 0 0 12px rgba(167, 139, 250, 0.35);
+    border-color: #c4b5fd !important;
+  }
+  .hl-check {
+    box-shadow: 0 0 0 3px #fbbf24;
+    border-color: #fbbf24 !important;
+    background: rgba(251, 191, 36, 0.25) !important;
+  }
+
+  .hl-cell-target {
+    background: rgba(52, 211, 153, 0.28) !important;
+    border-color: #34d399 !important;
+    color: #d1fae5 !important;
+    box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.35);
+    transform: scale(1.07);
+  }
+  .hl-done {
+    background: rgba(52, 211, 153, 0.14);
+    border-color: rgba(52, 211, 153, 0.45);
+    color: #a7f3d0;
+  }
+  .dot-ribbon {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 14px;
+    background: #0b1220;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-family: var(--mono);
+    font-size: 0.9rem;
+  }
+  .dot-term {
+    padding: 7px 11px;
+    border-radius: 8px;
+    border: 2px solid var(--border);
+    background: var(--surface);
+    transition: all 0.22s ease;
+    text-align: center;
+  }
+  .dot-term.active-term {
+    border-color: #fbbf24;
+    background: rgba(251, 191, 36, 0.2);
+    transform: scale(1.08);
+    box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.25);
+  }
+  .dot-term.done-term {
+    border-color: rgba(52, 211, 153, 0.55);
+    background: rgba(52, 211, 153, 0.12);
+  }
+  .dot-term.pending-term {
+    opacity: 0.35;
+  }
+  .vs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+    margin-top: 16px;
+  }
+  .vs-card {
+    background: #0b1220;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-size: 0.87rem;
+  }
+  .vs-card h3 {
+    margin: 0 0 6px 0;
+    font-size: 0.95rem;
+  }
+
+  .vs-card h3 {
+    margin: 0 0 6px 0;
+    font-size: 0.95rem;
+  }
+
+  /* Tab 6: H100 SM & Memory Hierarchy */
+  .hier-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .hier-layer {
+    background: #0b1220;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    padding: 13px 16px;
+    transition: all 0.22s ease;
+    cursor: pointer;
+  }
+  .hier-layer.active-step {
+    border-color: #818cf8;
+    box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.25);
+    background: rgba(99, 102, 241, 0.08);
+  }
+  .hier-layer.dim-step {
+    opacity: 0.52;
+  }
+  .hier-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .hier-head strong { font-size: 0.94rem; }
+  .hier-arrow {
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    color: var(--muted);
+    margin: -4px 0;
+  }
+  .sm-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(22, 1fr);
+    gap: 3px;
+    margin-top: 8px;
+  }
+  .sm-dot {
+    height: 11px;
+    border-radius: 3px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+  }
+  .sm-dot.sm0 {
+    background: #818cf8;
+    border-color: #c7d2fe;
+    box-shadow: 0 0 8px rgba(129, 140, 248, 0.8);
+  }
+  .limit-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .limit-card {
+    background: var(--surface);
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-family: var(--mono);
+    font-size: 0.78rem;
+  }
+  .limit-card.bottleneck {
+    border-color: #f43f5e;
+    background: rgba(244, 63, 94, 0.14);
+  }
+  .quad-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .quad-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px;
+    text-align: center;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+  }
+  .warp-dots {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 3px;
+    margin-top: 6px;
+  }
+  .warp-pill {
+    width: 11px;
+    height: 11px;
+    border-radius: 3px;
+    background: #38bdf8;
+  }
+  .blk-strip {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .blk-chip {
+    padding: 4px 9px;
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    font-weight: 700;
+    background: rgba(52, 211, 153, 0.18);
+    border: 1px solid #34d399;
+    color: #d1fae5;
+  }
+  .ctrl-slider {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #0b1220;
+    border: 1px solid var(--border);
+    padding: 6px 10px;
+    border-radius: 8px;
+    font-size: 0.8rem;
+    font-family: var(--mono);
+  }
+  .ctrl-slider select {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 3px 6px;
+    font-family: var(--mono);
+    font-size: 0.8rem;
+  }
+
+  .formula-box {
+    background: #0b1220;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-family: var(--mono);
+    font-size: 0.88rem;
+  }
+  .formula-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 0;
+    border-bottom: 1px dashed #1e293b;
+  }
+  .formula-row:last-child { border-bottom: none; }
+  .tag {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    font-family: var(--mono);
+  }
+
+  .stage-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    padding: 10px 0;
+  }
+  .op-symbol {
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--muted);
+    padding: 0 4px;
+  }
+
+  .mini-grids {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .mini-card {
+    background: #0b1220;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    text-align: center;
+    transition: all 0.2s ease;
+  }
+  .mini-card.active-k {
+    border-color: #818cf8;
+    box-shadow: 0 0 0 2px rgba(129, 140, 248, 0.35);
+  }
+
+  .reg-box {
+    background: #0b1220;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+  }
+  .reg-strip {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
+    flex-wrap: wrap;
+  }
+  .reg-cell {
+    min-width: 64px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-weight: 700;
+    text-align: center;
+    border: 2px solid var(--border);
+    background: var(--surface);
+  }
+  .reg-cell.a-reg { border-color: var(--a-col); background: rgba(244, 63, 94, 0.16); }
+  .reg-cell.b-reg { border-color: var(--b-row); background: rgba(34, 211, 238, 0.16); }
+  .reg-cell.sum-reg { border-color: var(--t1); background: rgba(167, 139, 250, 0.16); }
+
+  .checklist {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .check-item {
+    background: #0b1220;
+    border-left: 4px solid var(--accent);
+    padding: 10px 12px;
+    border-radius: 8px;
+    font-size: 0.87rem;
+  }
+  .check-item strong { display: block; margin-bottom: 4px; color: #e2e8f0; }
+  .check-item span { color: var(--muted); }
+
+  .bar-track {
+    height: 18px;
+    background: #0b1220;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    overflow: hidden;
+    position: relative;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease, background 0.35s ease;
+  }
+  .limit-marker {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 2px;
+    background: #f43f5e;
+  }
+
+  .pill-t0 { background: rgba(56, 189, 248, 0.2); color: var(--t0); }
+  .pill-t1 { background: rgba(167, 139, 250, 0.2); color: var(--t1); }
+  .pill-t2 { background: rgba(52, 211, 153, 0.2); color: var(--t2); }
+  .pill-t3 { background: rgba(251, 191, 36, 0.2); color: var(--t3); }
+
+  .hover-hint {
+    font-size: 0.8rem;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+  code {
+    font-family: var(--mono);
+    background: rgba(148, 163, 184, 0.14);
+    padding: 1px 5px;
+    border-radius: 5px;
+    font-size: 0.86em;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <h1>Kernel 5 Visual Guide: Outer Products &amp; 2D Thread Patches</h1>
+      <p>Interactive step-by-step animation to understand every concept in <strong>Assignment 2 · Problem 3</strong>.</p>
+    </div>
+    <div class="notice">
+      <strong>Practice Example Mode:</strong> Per Section 2 (<em>Pen, paper &amp; AI</em>), this animation uses a <strong>different 4×4 practice matrix</strong> (plus a symbolic mode) so you can see the exact mechanics visually, then do Problem 3's actual <em>A</em> and <em>B</em> by hand on paper.
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab-btn" data-tab="tab-dot">1. Normal Matmul: Dot Product</button>
+    <button class="tab-btn" data-tab="tab-outer">2. Outer Product (Part a)</button>
+    <button class="tab-btn" data-tab="tab-patch">3. Thread Patch &amp; Ownership</button>
+    <button class="tab-btn" data-tab="tab-thread">4. Inside Thread 1's Registers (Part b)</button>
+    <button class="tab-btn" data-tab="tab-tradeoff">5. Patch Sizes &amp; Register Wall (Part c)</button>
+    <button class="tab-btn active" data-tab="tab-h100">6. H100 SM, Blocks &amp; Memory</button>
+  </nav>
+
+  <!-- ==================== TAB 1: NORMAL MATMUL (DOT PRODUCT) ==================== -->
+  <section id="tab-dot" class="panel">
+    <div class="card">
+      <h2>Normal Matmul: Cell-by-Cell Dot Product (1 Row of A · 1 Col of B = 1 Cell of C)</h2>
+      <p class="lead">
+        In classic matrix multiplication, you compute <strong>one output cell <code>C[r][c]</code> at a time</strong>.
+        To get that single number, take <strong>Row <code>r</code> of <em>A</em></strong> (going left → right) and <strong>Column <code>c</code> of <em>B</em></strong> (going top → bottom), multiply their matching elements pair by pair for <code>k = 0, 1, 2, 3</code>, and add the four products together.
+      </p>
+
+      <div class="controls">
+        <button class="btn primary" id="btn-dot-play">▶ Animate This Cell (k = 0 → 3)</button>
+        <button class="btn" id="btn-dot-all">▶▶ Animate Whole Matrix C</button>
+        <button class="btn" id="btn-dot-prev">◀ Prev k</button>
+        <button class="btn" id="btn-dot-next">Next k ▶</button>
+        <span style="color: var(--muted); font-size: 0.85rem; margin-left: 6px;">Step k:</span>
+        <button class="btn" data-dk="0">k = 0</button>
+        <button class="btn" data-dk="1">k = 1</button>
+        <button class="btn" data-dk="2">k = 2</button>
+        <button class="btn" data-dk="3">k = 3</button>
+        <button class="btn" id="btn-dot-sym" style="margin-left: auto;">Mode: Practice Numbers</button>
+      </div>
+
+      <div class="stage-row">
+        <div class="matrix-wrap">
+          <div class="matrix-title" style="color: var(--a-col);">A (Practice) — Row <span id="dot-r-lbl">2</span> (left → right)</div>
+          <table class="matrix-table" id="dot-A"></table>
+        </div>
+        <div class="op-symbol">·</div>
+        <div class="matrix-wrap">
+          <div class="matrix-title" style="color: var(--b-row);">B (Practice) — Col <span id="dot-c-lbl">1</span> (top → bottom)</div>
+          <table class="matrix-table" id="dot-B"></table>
+        </div>
+        <div class="op-symbol">=</div>
+        <div class="matrix-wrap">
+          <div class="matrix-title" style="color: #34d399;">Output C — Click ANY cell to compute it!</div>
+          <table class="matrix-table" id="dot-C"></table>
+          <div class="hover-hint">Currently computing <code>C[<span id="dot-rc-lbl">2][1</span>]</code> (click any cell in C to switch).</div>
+        </div>
+      </div>
+
+      <div class="dot-ribbon" id="dot-ribbon" style="margin-top: 14px;"></div>
+
+      <div class="vs-grid">
+        <div class="vs-card" style="border-top: 3px solid #34d399;">
+          <h3 style="color: #34d399;">Normal Matmul (Dot Product — this tab)</h3>
+          <p style="margin: 0 0 8px 0; color: var(--muted);">
+            <strong>Order:</strong> Pick ONE cell <code>(r, c)</code> → loop <code>k = 0..3</code> → finish <code>C[r][c]</code> → move to next cell.
+          </p>
+          <p style="margin: 0; color: var(--muted);">
+            <strong>Cost per cell:</strong> Reads <strong>4 values</strong> from Row <code>r</code> of <em>A</em> + <strong>4 values</strong> from Col <code>c</code> of <em>B</em> = <strong>8 reads</strong> for 4 multiply-adds (<strong>2 reads per multiply-add</strong>). To compute all 16 cells, you repeat this 16 times!
+          </p>
+        </div>
+
+        <div class="vs-card" style="border-top: 3px solid #818cf8;">
+          <h3 style="color: #a5b4fc;">Kernel 5 (Outer Product — Tab 2)</h3>
+          <p style="margin: 0 0 8px 0; color: var(--muted);">
+            <strong>Order:</strong> Pick ONE step <code>k</code> → multiply <strong>Col <code>k</code> of <em>A</em> × Row <code>k</code> of <em>B</em></strong> → update ALL 16 cells at once → move to next <code>k</code>.
+          </p>
+          <p style="margin: 0; color: var(--muted);">
+            <strong>Why it gives the EXACT same answer:</strong> Every cell <code>C[r][c]</code> still adds the exact same four terms <code>A[r][0]B[0][c] + A[r][1]B[1][c] + A[r][2]B[2][c] + A[r][3]B[3][c]</code> — outer products just reuse each loaded value of <em>A</em> and <em>B</em> across multiple output cells!
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: PATCH & OWNERSHIP ==================== -->
+  <section id="tab-patch" class="panel">
+    <div class="card">
+      <h2>What is a "Patch" for a Thread, and What Does the Ownership Formula Mean?</h2>
+      <p class="lead">
+        In naive matmul (Kernel 1–3), 1 thread computes 1 output cell. In <strong>Kernel 5 (2D thread tiling)</strong>, the <code>4 × 4</code> tile of <code>C</code> is split into four <strong><code>2 × 2</code> patches</strong> — so only <strong>4 threads</strong> (<code>t = 0, 1, 2, 3</code>) compute all 16 outputs! Each thread owns one <code>2 × 2</code> sub-square (its <em>patch</em>).
+      </p>
+
+      <div class="controls">
+        <button class="btn primary" id="btn-patch-play">▶ Animate t = 0 → 3</button>
+        <button class="btn active-pill" data-select-t="all">Show All 4 Threads</button>
+        <button class="btn" data-select-t="0" style="color: var(--t0);">Thread t = 0</button>
+        <button class="btn" data-select-t="1" style="color: var(--t1);">Thread t = 1</button>
+        <button class="btn" data-select-t="2" style="color: var(--t2);">Thread t = 2</button>
+        <button class="btn" data-select-t="3" style="color: var(--t3);">Thread t = 3</button>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="matrix-wrap">
+            <div class="matrix-title">Output Tile C (4 × 4) split into 2 × 2 Thread Patches</div>
+            <table class="matrix-table" id="patch-grid"></table>
+            <div class="hover-hint">Click any cell or thread button above to see the formula compute its owner.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="formula-box" id="ownership-formula"></div>
+          <div class="checklist" style="grid-template-columns: 1fr; margin-top: 14px;">
+            <div class="check-item" style="border-left-color: var(--t0);">
+              <strong>Why <code>⌊t / 2⌋ · 2</code> for rows?</strong>
+              <span>There are <strong>2 patches across</strong> each row of patches (4 cols ÷ 2 cols/patch = 2). So <code>⌊t/2⌋</code> tells you which <em>row of patches</em> thread <code>t</code> sits in (0 for t=0,1; 1 for t=2,3). Multiplying by <code>2</code> gives the starting row (0 or 2), and "and the next" means <code>+1</code> → rows <code>0,1</code> or <code>2,3</code>.</span>
+            </div>
+            <div class="check-item" style="border-left-color: var(--t1);">
+              <strong>Why <code>(t mod 2) · 2</code> for columns?</strong>
+              <span><code>t mod 2</code> gives the horizontal patch index (0 = left half for even t; 1 = right half for odd t). Multiplying by <code>2</code> gives the starting column (0 or 2), and "and the next" means <code>+1</code> → cols <code>0,1</code> or <code>2,3</code>.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: OUTER PRODUCT (PART A) ==================== -->
+  <section id="tab-outer" class="panel">
+    <div class="card">
+      <h2>What is an Outer Product? (Understanding Part a)</h2>
+      <p class="lead">
+        Normal matmul thinks cell-by-cell (<strong>dot product</strong>: 1 row of <em>A</em> · 1 col of <em>B</em> = 1 cell). Kernel 5 flips the loop order to <strong>outer products</strong>: at each step <code>k = 0, 1, 2, 3</code>, take <strong>column <code>k</code> of <em>A</em></strong> (4×1) × <strong>row <code>k</code> of <em>B</em></strong> (1×4) to get an entire <strong>4×4 grid</strong> <code>P<sup>(k)</sup></code>. Adding all four grids gives <code>C = P<sup>(0)</sup> + P<sup>(1)</sup> + P<sup>(2)</sup> + P<sup>(3)</sup></code>!
+      </p>
+
+      <div class="controls">
+        <button class="btn primary" id="btn-outer-play">▶ Play k = 0 → 3</button>
+        <button class="btn" id="btn-outer-prev">◀ Prev k</button>
+        <button class="btn" id="btn-outer-next">Next k ▶</button>
+        <span style="color: var(--muted); font-size: 0.85rem; margin-left: 6px;">Step:</span>
+        <button class="btn" data-k="0">k = 0</button>
+        <button class="btn" data-k="1">k = 1</button>
+        <button class="btn" data-k="2">k = 2</button>
+        <button class="btn" data-k="3">k = 3</button>
+        <button class="btn" id="btn-mode-toggle" style="margin-left: auto;">Mode: Practice Numbers</button>
+        <button class="btn" id="btn-check-cell">Highlight C[2][1] Dot-Product Check</button>
+      </div>
+
+      <div class="stage-row">
+        <div class="matrix-wrap">
+          <div class="matrix-title" style="color: var(--a-col);">A (Practice) — Col <span id="lbl-ka">0</span> highlighted</div>
+          <table class="matrix-table" id="outer-A"></table>
+        </div>
+        <div class="op-symbol">×</div>
+        <div class="matrix-wrap">
+          <div class="matrix-title" style="color: var(--b-row);">B (Practice) — Row <span id="lbl-kb">0</span> highlighted</div>
+          <table class="matrix-table" id="outer-B"></table>
+        </div>
+        <div class="op-symbol">=</div>
+        <div class="matrix-wrap">
+          <div class="matrix-title" style="color: #a5b4fc;">Outer Product Grid P<sup>(<span id="lbl-kp">0</span>)</sup></div>
+          <table class="matrix-table" id="outer-P"></table>
+        </div>
+      </div>
+
+      <div class="formula-box" id="outer-inspect" style="margin-top: 10px; text-align: center;">
+        Hover over any cell <code>(r, c)</code> in <code>P<sup>(k)</sup></code> above to see <code>A[r][k] × B[k][c]</code>!
+      </div>
+
+      <h3 style="margin: 18px 0 8px 0; font-size: 1rem;">All Four Outer Product Grids Summed into C (What Part (a) asks you to write by hand)</h3>
+      <div class="mini-grids" id="outer-all-grids"></div>
+
+      <div class="formula-box" id="check-box" style="margin-top: 14px; display: none;"></div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 3: THREAD 1 REGISTERS (PART B) ==================== -->
+  <section id="tab-thread" class="panel">
+    <div class="card">
+      <h2>Inside Thread 1's Registers at Each Step k (Understanding Part b)</h2>
+      <p class="lead">
+        Why does Kernel 5 use outer products? Because at step <code>k</code>, a thread does <strong>not</strong> need the whole column of <em>A</em> or whole row of <em>B</em> — it only loads the <strong>2 values of A</strong> for its rows into registers <code>a[0..1]</code> and the <strong>2 values of B</strong> for its columns into registers <code>b[0..1]</code>, then performs <strong>4 multiply-adds</strong> (a 2×2 mini outer product) into its 4 sum registers!
+      </p>
+
+      <div class="controls">
+        <button class="btn primary" id="btn-t-play">▶ Animate k = 0 → 3</button>
+        <button class="btn" data-tk="0">k = 0</button>
+        <button class="btn" data-tk="1">k = 1</button>
+        <button class="btn" data-tk="2">k = 2</button>
+        <button class="btn" data-tk="3">k = 3</button>
+        <span style="color: var(--muted); font-size: 0.85rem; margin-left: 10px;">Inspect thread:</span>
+        <button class="btn" data-wt="0">t = 0</button>
+        <button class="btn active-pill" data-wt="1" style="color: var(--t1);">t = 1 (Part b)</button>
+        <button class="btn" data-wt="2">t = 2</button>
+        <button class="btn" data-wt="3">t = 3</button>
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <div class="stage-row" style="justify-content: flex-start;">
+            <div class="matrix-wrap">
+              <div class="matrix-title">A (Practice): Thread <span class="wt-lbl">1</span> reads 2 cells of Col <span class="tk-lbl">0</span></div>
+              <table class="matrix-table" id="thr-A"></table>
+            </div>
+            <div class="matrix-wrap">
+              <div class="matrix-title">B (Practice): Thread <span class="wt-lbl">1</span> reads 2 cells of Row <span class="tk-lbl">0</span></div>
+              <table class="matrix-table" id="thr-B"></table>
+            </div>
+          </div>
+
+          <div class="matrix-wrap" style="margin-top: 14px;">
+            <div class="matrix-title">Full Outer Product P<sup>(<span class="tk-lbl">0</span>)</sup> — Circled = Thread <span class="wt-lbl">1</span>'s 2×2 patch</div>
+            <table class="matrix-table" id="thr-P"></table>
+            <div class="hover-hint">In Part (b), "Circle, in your four grids, the numbers its sums collect" means circling this 2×2 corner in each of your 4 grids from Part (a)!</div>
+          </div>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="reg-box">
+            <div style="font-size: 0.86rem; font-weight: 700; color: var(--a-col);">1. Registers loaded from Shared Memory A (2 reads)</div>
+            <div class="reg-strip" id="reg-a"></div>
+          </div>
+
+          <div class="reg-box">
+            <div style="font-size: 0.86rem; font-weight: 700; color: var(--b-row);">2. Registers loaded from Shared Memory B (2 reads)</div>
+            <div class="reg-strip" id="reg-b"></div>
+          </div>
+
+          <div class="reg-box">
+            <div style="font-size: 0.86rem; font-weight: 700; color: #c4b5fd;">3. Four Multiply-Adds → Running Sums after step k = <span class="tk-lbl">0</span></div>
+            <div id="reg-sums" style="margin-top: 8px;"></div>
+          </div>
+
+          <div class="formula-box" id="thr-summary"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 4: PATCH SIZES & REGISTER WALL (PART C) ==================== -->
+  <section id="tab-tradeoff" class="panel">
+    <div class="card">
+      <h2>Patch Sizes, Shared-Memory Reads &amp; the 255-Register Wall (Understanding Part c)</h2>
+      <p class="lead">
+        Part (c) asks why bigger patches reduce shared-memory traffic per multiply-add — and why you can't just make the patch arbitrarily huge (like <code>16 × 16</code>). Click a patch size below to visualize the geometry and see the <strong>formulas</strong> to compute for your handwritten table.
+      </p>
+
+      <div class="controls">
+        <button class="btn active-pill" data-ps="1">1 × 1 patch (4×4 tile)</button>
+        <button class="btn" data-ps="2">2 × 2 patch (4×4 tile)</button>
+        <button class="btn" data-ps="4">4 × 4 patch (4×4 tile)</button>
+        <button class="btn" data-ps="16" style="color: #fda4af;">16 × 16 patch (scaled up!)</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="card" style="margin: 0; background: #0b1220;">
+          <h3 id="ps-title" style="margin: 0 0 8px 0; font-size: 1rem;"></h3>
+          <div id="ps-visual" style="display: flex; justify-content: center; padding: 10px 0;"></div>
+          <p id="ps-caption" style="color: var(--muted); font-size: 0.86rem; margin: 8px 0 0 0;"></p>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="formula-box" id="ps-formulas"></div>
+
+          <div class="reg-box">
+            <div style="display: flex; justify-content: space-between; font-size: 0.85rem; margin-bottom: 6px;">
+              <strong>Registers per thread vs. H100 255-register hardware limit</strong>
+              <span id="ps-reg-label" style="font-family: var(--mono);"></span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" id="ps-bar"></div>
+              <div class="limit-marker" style="left: 79.7%;" title="255 register limit"></div>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 0.74rem; color: var(--muted); margin-top: 4px; font-family: var(--mono);">
+              <span>0</span>
+              <span style="color: #fb7185; margin-left: 58%;">255 limit ▲</span>
+              <span>320</span>
+            </div>
+          </div>
+
+          <div class="check-item" style="border-left-color: #34d399;">
+            <strong>Key takeaway for Part (c):</strong>
+            <span>At each step <code>k</code>, a <code>T<sub>M</sub> × T<sub>N</sub></code> patch reads <code>T<sub>M</sub> + T<sub>N</sub></code> values from shared memory and performs <code>T<sub>M</sub> · T<sub>N</sub></code> multiply-adds — so reads per multiply-add drops as <code>(T<sub>M</sub> + T<sub>N</sub>) / (T<sub>M</sub> · T<sub>N</sub>) = 1/T<sub>N</sub> + 1/T<sub>M</sub></code>. But each thread must keep <code>T<sub>M</sub>·T<sub>N</sub></code> sums + <code>T<sub>M</sub></code> values of <code>a</code> + <code>T<sub>N</sub></code> values of <code>b</code> in registers! Compute each exact number by hand in your report.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 6: H100 SM, BLOCKS & MEMORY HIERARCHY ==================== -->
+  <section id="tab-h100" class="panel active">
+    <div class="card">
+      <h2>H100 Top → Bottom: How 1 SM Gets Blocks, Warps, Shared Memory &amp; Registers</h2>
+      <p class="lead">
+        Step from the whole H100 GPU down to 1 thread's registers. Change the block configuration below to see how the H100 decides <strong><code>blk/SM</code></strong> (blocks per SM) and which resource caps it first.
+      </p>
+
+      <div class="controls">
+        <button class="btn primary" id="btn-h-play">▶ Play Top → Bottom (1 → 5)</button>
+        <button class="btn" data-hs="1">1. GPU &amp; HBM</button>
+        <button class="btn" data-hs="2">2. 1 SM → blk/SM</button>
+        <button class="btn" data-hs="3">3. 4 Quadrants &amp; Warps</button>
+        <button class="btn" data-hs="4">4. Block's SMEM</button>
+        <button class="btn" data-hs="5">5. Thread's Registers</button>
+      </div>
+
+      <div class="controls">
+        <label class="ctrl-slider">Threads/Block:
+          <select id="h-thr">
+            <option value="64">64 (2 warps)</option>
+            <option value="128">128 (4 warps)</option>
+            <option value="256" selected>256 (8 warps)</option>
+            <option value="512">512 (16 warps)</option>
+            <option value="1024">1024 (32 warps)</option>
+          </select>
+        </label>
+        <label class="ctrl-slider">Regs/Thread:
+          <select id="h-reg">
+            <option value="32">32 regs</option>
+            <option value="64" selected>64 regs</option>
+            <option value="96">96 regs</option>
+            <option value="128">128 regs</option>
+            <option value="192">192 regs</option>
+            <option value="255">255 regs (max)</option>
+          </select>
+        </label>
+        <label class="ctrl-slider">SMEM/Block:
+          <select id="h-smem">
+            <option value="4">4 KB</option>
+            <option value="8" selected>8 KB</option>
+            <option value="16">16 KB</option>
+            <option value="32">32 KB</option>
+            <option value="48">48 KB (block max)</option>
+            <option value="64">64 KB (illegal!)</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="hier-stack" id="h100-stack">
+        <!-- Step 1 -->
+        <div class="hier-layer" data-click-hs="1" id="hs-layer-1">
+          <div class="hier-head">
+            <strong style="color: #93c5fd;">Step 1 · Whole H100 GPU + Global Memory (HBM3)</strong>
+            <span class="tag pill-t0">132 SMs · 50 MB L2 · 3.35 TB/s HBM3</span>
+          </div>
+          <div style="font-size: 0.84rem; color: var(--muted);">
+            Full matrices <code>A</code>, <code>B</code>, <code>C</code> live in <strong>Global Memory (HBM3)</strong>, shared by all <strong>132 SMs</strong>. Blocks from your grid are handed out across these 132 SMs.
+          </div>
+          <div class="sm-mini-grid" id="h-sm-grid"></div>
+        </div>
+
+        <div class="hier-arrow">▼ zoom into 1 SM (e.g. SM #0) — hardware checks 4 limits ▼</div>
+
+        <!-- Step 2 -->
+        <div class="hier-layer" data-click-hs="2" id="hs-layer-2">
+          <div class="hier-head">
+            <strong style="color: #34d399;">Step 2 · 1 SM: How Many Blocks Fit? (<code>blk/SM</code>)</strong>
+            <span class="tag pill-t2" id="h-blksm-badge">blk/SM = 4</span>
+          </div>
+          <div style="font-size: 0.84rem; color: var(--muted);">
+            1 SM holds up to <strong>2,048 threads</strong>, <strong>65,536 registers</strong>, <strong>228 KB SMEM</strong>, and <strong>32 blocks</strong>. The <em>smallest</em> of those 4 limits sets <code>blk/SM</code>:
+          </div>
+          <div class="limit-grid" id="h-limits"></div>
+          <div class="blk-strip" id="h-blks"></div>
+        </div>
+
+        <div class="hier-arrow">▼ each resident block splits into warps of 32 threads ▼</div>
+
+        <!-- Step 3 -->
+        <div class="hier-layer" data-click-hs="3" id="hs-layer-3">
+          <div class="hier-head">
+            <strong style="color: #38bdf8;">Step 3 · Inside 1 SM: 4 Quadrants × 32 FP32 Lanes</strong>
+            <span class="tag pill-t0" id="h-warp-badge">32 warps/SM · 8 warps/quadrant</span>
+          </div>
+          <div style="font-size: 0.84rem; color: var(--muted);">
+            Active threads on the SM are grouped into <strong>warps of 32 threads</strong> and spread across the SM's <strong>4 quadrants</strong>. More warps per quadrant = better latency hiding while waiting on memory.
+          </div>
+          <div class="quad-grid" id="h-quads"></div>
+        </div>
+
+        <div class="hier-arrow">▼ Global HBM ──(block cooperatively copies chunk)──▶ Shared Memory ▼</div>
+
+        <!-- Step 4 -->
+        <div class="hier-layer" data-click-hs="4" id="hs-layer-4">
+          <div class="hier-head">
+            <strong style="color: #fbbf24;">Step 4 · Inside 1 Block: Shared Memory (SMEM)</strong>
+            <span class="tag pill-t3" id="h-smem-badge">8 KB / 48 KB block limit</span>
+          </div>
+          <div style="font-size: 0.84rem; color: var(--muted);" id="h-smem-desc"></div>
+        </div>
+
+        <div class="hier-arrow">▼ Block SMEM ──(each thread loads its slice)──▶ Private Registers ▼</div>
+
+        <!-- Step 5 -->
+        <div class="hier-layer" data-click-hs="5" id="hs-layer-5">
+          <div class="hier-head">
+            <strong style="color: #c4b5fd;">Step 5 · Inside 1 Thread: Private Registers (Fastest Memory)</strong>
+            <span class="tag pill-t1" id="h-reg-badge">64 / 255 regs</span>
+          </div>
+          <div style="font-size: 0.84rem; color: var(--muted);" id="h-reg-desc"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+// Practice 4x4 matrices (intentionally DIFFERENT from Assignment 2 Problem 3's matrices!)
+const A = [
+  [1, 2, 0, 1],
+  [0, 1, 3, 0],
+  [2, 0, 1, 2],
+  [1, 1, 2, 1],
+];
+const B = [
+  [1, 0, 2, 1],
+  [2, 1, 0, 3],
+  [0, 2, 1, 0],
+  [3, 1, 1, 2],
+];
+
+const THREAD_COLORS = ['t0-bg', 't1-bg', 't2-bg', 't3-bg'];
+const THREAD_PILLS = ['pill-t0', 'pill-t1', 'pill-t2', 'pill-t3'];
+const THREAD_HEX = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24'];
+
+function threadOwner(r, c) {
+  return Math.floor(r / 2) * 2 + Math.floor(c / 2);
+}
+function threadBounds(t) {
+  const rg = Math.floor(t / 2);
+  const cg = t % 2;
+  return { r0: rg * 2, r1: rg * 2 + 1, c0: cg * 2, c1: cg * 2 + 1, rg, cg };
+}
+
+// ---------- Tabs ----------
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById(btn.dataset.tab).classList.add('active');
+  });
+});
+
+// ==================== TAB 1: PATCH & OWNERSHIP ====================
+let selectedT = 'all';
+let patchTimer = null;
+
+function renderPatchTab() {
+  const tbl = document.getElementById('patch-grid');
+  let html = '<tr><th></th><th>col 0</th><th>col 1</th><th>col 2</th><th>col 3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    html += `<tr><th>row ${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const owner = threadOwner(r, c);
+      const isDim = selectedT !== 'all' && Number(selectedT) !== owner;
+      const isPop = selectedT !== 'all' && Number(selectedT) === owner;
+      const localR = r % 2, localC = c % 2;
+      html += `<td class="cell ${THREAD_COLORS[owner]} ${isDim ? 'dimmed' : ''} ${isPop ? 'pop' : ''}" data-click-t="${owner}" style="cursor:pointer;">
+        C[${r}][${c}]
+        <span class="sub">t=${owner} · s[${localR}][${localC}]</span>
+      </td>`;
+    }
+    html += '</tr>';
+  }
+  tbl.innerHTML = html;
+
+  tbl.querySelectorAll('[data-click-t]').forEach(el => {
+    el.addEventListener('click', () => {
+      stopPatchAnim();
+      selectedT = el.dataset.clickT;
+      updatePatchButtons();
+      renderPatchTab();
+    });
+  });
+
+  const box = document.getElementById('ownership-formula');
+  if (selectedT === 'all') {
+    box.innerHTML = `
+      <div style="font-weight:700; margin-bottom:8px; color:#e2e8f0;">Ownership Formula for all 4 threads (2×2 patches):</div>
+      ${[0,1,2,3].map(t => {
+        const b = threadBounds(t);
+        return `<div class="formula-row">
+          <span class="tag ${THREAD_PILLS[t]}">Thread t = ${t}</span>
+          <span>rows <strong>${b.r0}, ${b.r1}</strong> &nbsp;|&nbsp; cols <strong>${b.c0}, ${b.c1}</strong></span>
+        </div>`;
+      }).join('')}
+      <div style="margin-top:10px; font-size:0.8rem; color:var(--muted);">
+        Click any thread button or cell to step through <code>⌊t/2⌋·2</code> and <code>(t mod 2)·2</code>!
+      </div>`;
+  } else {
+    const t = Number(selectedT);
+    const b = threadBounds(t);
+    box.innerHTML = `
+      <div style="margin-bottom:8px;">
+        <span class="tag ${THREAD_PILLS[t]}">Selected: Thread t = ${t}</span>
+      </div>
+      <div class="formula-row">
+        <span>Row group <code>⌊t / 2⌋</code></span>
+        <span><code>⌊${t} / 2⌋ = ${b.rg}</code></span>
+      </div>
+      <div class="formula-row">
+        <span>Owned rows <code>⌊t/2⌋·2</code> and next</span>
+        <span style="color:${THREAD_HEX[t]}; font-weight:700;">row ${b.r0} and row ${b.r1}</span>
+      </div>
+      <div class="formula-row">
+        <span>Col group <code>t mod 2</code></span>
+        <span><code>${t} mod 2 = ${b.cg}</code></span>
+      </div>
+      <div class="formula-row">
+        <span>Owned cols <code>(t mod 2)·2</code> and next</span>
+        <span style="color:${THREAD_HEX[t]}; font-weight:700;">col ${b.c0} and col ${b.c1}</span>
+      </div>
+      <div class="formula-row">
+        <span>4 cells in its 2×2 patch</span>
+        <span><code>(${b.r0},${b.c0}) (${b.r0},${b.c1}) (${b.r1},${b.c0}) (${b.r1},${b.c1})</code></span>
+      </div>`;
+  }
+}
+
+function updatePatchButtons() {
+  document.querySelectorAll('[data-select-t]').forEach(btn => {
+    btn.classList.toggle('active-pill', btn.dataset.selectT === String(selectedT));
+  });
+}
+
+function stopPatchAnim() {
+  if (patchTimer) { clearInterval(patchTimer); patchTimer = null; }
+  document.getElementById('btn-patch-play').textContent = '▶ Animate t = 0 → 3';
+}
+
+document.querySelectorAll('[data-select-t]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    stopPatchAnim();
+    selectedT = btn.dataset.selectT;
+    updatePatchButtons();
+    renderPatchTab();
+  });
+});
+
+document.getElementById('btn-patch-play').addEventListener('click', () => {
+  if (patchTimer) { stopPatchAnim(); return; }
+  let step = 0;
+  selectedT = '0';
+  updatePatchButtons();
+  renderPatchTab();
+  document.getElementById('btn-patch-play').textContent = '⏸ Pause';
+  patchTimer = setInterval(() => {
+    step++;
+    if (step > 4) { stopPatchAnim(); return; }
+    selectedT = step === 4 ? 'all' : String(step);
+    updatePatchButtons();
+    renderPatchTab();
+  }, 1500);
+});
+
+// ==================== TAB 2: OUTER PRODUCT (PART A) ====================
+let outerK = 0;
+let symbolicMode = false;
+let highlightCheck = false;
+let outerTimer = null;
+
+function outerGrid(k) {
+  const G = [];
+  for (let r = 0; r < 4; r++) {
+    const row = [];
+    for (let c = 0; c < 4; c++) row.push(A[r][k] * B[k][c]);
+    G.push(row);
+  }
+  return G;
+}
+
+function sumOuterGrids(upToK) {
+  const S = Array.from({length: 4}, () => [0,0,0,0]);
+  for (let k = 0; k <= upToK; k++) {
+    for (let r = 0; r < 4; r++)
+      for (let c = 0; c < 4; c++)
+        S[r][c] += A[r][k] * B[k][c];
+  }
+  return S;
+}
+
+function renderOuterTab(hoverRC = null) {
+  document.getElementById('lbl-ka').textContent = outerK;
+  document.getElementById('lbl-kb').textContent = outerK;
+  document.getElementById('lbl-kp').textContent = outerK;
+
+  document.querySelectorAll('[data-k]').forEach(b => {
+    b.classList.toggle('active-pill', Number(b.dataset.k) === outerK);
+  });
+
+  // Matrix A
+  let htmlA = '<tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    htmlA += `<tr><th>${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const isCol = c === outerK;
+      const isHov = hoverRC && hoverRC[0] === r && c === outerK;
+      const isChk = highlightCheck && r === 2;
+      const val = symbolicMode ? `a<sub>${r}${c}</sub>` : A[r][c];
+      htmlA += `<td class="cell sm ${isCol ? 'hl-a' : 'dimmed'} ${isHov ? 'pop' : ''} ${isChk ? 'hl-check' : ''}">${val}</td>`;
+    }
+    htmlA += '</tr>';
+  }
+  document.getElementById('outer-A').innerHTML = htmlA;
+
+  // Matrix B
+  let htmlB = '<tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    htmlB += `<tr><th>${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const isRow = r === outerK;
+      const isHov = hoverRC && hoverRC[1] === c && r === outerK;
+      const isChk = highlightCheck && c === 1;
+      const val = symbolicMode ? `b<sub>${r}${c}</sub>` : B[r][c];
+      htmlB += `<td class="cell sm ${isRow ? 'hl-b' : 'dimmed'} ${isHov ? 'pop' : ''} ${isChk ? 'hl-check' : ''}">${val}</td>`;
+    }
+    htmlB += '</tr>';
+  }
+  document.getElementById('outer-B').innerHTML = htmlB;
+
+  // Outer Product P^(k)
+  const P = outerGrid(outerK);
+  let htmlP = '<tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    htmlP += `<tr><th>${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const isHov = hoverRC && hoverRC[0] === r && hoverRC[1] === c;
+      const isChk = highlightCheck && r === 2 && c === 1;
+      const val = symbolicMode
+        ? `a<sub>${r}${outerK}</sub>b<sub>${outerK}${c}</sub>`
+        : `${P[r][c]}<span class="sub">${A[r][outerK]}×${B[outerK][c]}</span>`;
+      htmlP += `<td class="cell sm hl-prod ${isHov ? 'pop' : ''} ${isChk ? 'hl-check' : ''}" data-rc="${r},${c}" style="cursor:pointer;">${val}</td>`;
+    }
+    htmlP += '</tr>';
+  }
+  document.getElementById('outer-P').innerHTML = htmlP;
+
+  document.querySelectorAll('#outer-P [data-rc]').forEach(el => {
+    el.addEventListener('mouseenter', () => {
+      const [r, c] = el.dataset.rc.split(',').map(Number);
+      document.getElementById('outer-inspect').innerHTML =
+        `Cell <code>P<sup>(${outerK})</sup>[${r}][${c}]</code> = ` +
+        `<span style="color:var(--a-col);">A[${r}][${outerK}] (${A[r][outerK]})</span> × ` +
+        `<span style="color:var(--b-row);">B[${outerK}][${c}] (${B[outerK][c]})</span> = ` +
+        `<strong style="color:#a5b4fc;">${A[r][outerK] * B[outerK][c]}</strong>`;
+      // Lightweight cell emphasis without rebuilding listeners
+      document.querySelectorAll('#outer-A td, #outer-B td').forEach(td => td.classList.remove('pop'));
+      document.querySelector(`#outer-A tr:nth-child(${r+2}) td:nth-child(${outerK+2})`)?.classList.add('pop');
+      document.querySelector(`#outer-B tr:nth-child(${outerK+2}) td:nth-child(${c+2})`)?.classList.add('pop');
+    });
+  });
+
+  // Mini grids: P0, P1, P2, P3 and Running Sum C
+  const container = document.getElementById('outer-all-grids');
+  let cardsHtml = '';
+  for (let k = 0; k < 4; k++) {
+    const Gk = outerGrid(k);
+    cardsHtml += `<div class="mini-card ${k === outerK ? 'active-k' : ''}" data-jump-k="${k}" style="cursor:pointer;">
+      <div class="matrix-title" style="margin-bottom:6px; color:${k === outerK ? '#a5b4fc' : 'var(--muted)'};">P<sup>(${k})</sup> = col ${k}(A) × row ${k}(B)</div>
+      <table class="matrix-table" style="margin:0 auto;">`;
+    for (let r = 0; r < 4; r++) {
+      cardsHtml += '<tr>';
+      for (let c = 0; c < 4; c++) {
+        const isChk = highlightCheck && r === 2 && c === 1;
+        const txt = symbolicMode ? `a<sub>${r}${k}</sub>b<sub>${k}${c}</sub>` : Gk[r][c];
+        cardsHtml += `<td class="cell xs ${k <= outerK ? 'hl-prod' : 'dimmed'} ${isChk ? 'hl-check' : ''}">${txt}</td>`;
+      }
+      cardsHtml += '</tr>';
+    }
+    cardsHtml += '</table></div>';
+  }
+
+  // Running sum card
+  const Csum = sumOuterGrids(outerK);
+  cardsHtml += `<div class="mini-card" style="border-color: #34d399;">
+    <div class="matrix-title" style="margin-bottom:6px; color:#34d399;">Running Sum C (k = 0..${outerK})</div>
+    <table class="matrix-table" style="margin:0 auto;">`;
+  for (let r = 0; r < 4; r++) {
+    cardsHtml += '<tr>';
+    for (let c = 0; c < 4; c++) {
+      const isChk = highlightCheck && r === 2 && c === 1;
+      const txt = symbolicMode ? `Σ<sub>0..${outerK}</sub>` : Csum[r][c];
+      cardsHtml += `<td class="cell xs t2-bg ${isChk ? 'hl-check' : ''}">${txt}</td>`;
+    }
+    cardsHtml += '</tr>';
+  }
+  cardsHtml += '</table></div>';
+  container.innerHTML = cardsHtml;
+
+  container.querySelectorAll('[data-jump-k]').forEach(card => {
+    card.addEventListener('click', () => {
+      stopOuterAnim();
+      outerK = Number(card.dataset.jumpK);
+      renderOuterTab();
+    });
+  });
+
+  // Dot product verification box for C[2][1]
+  const chkBox = document.getElementById('check-box');
+  if (highlightCheck) {
+    const terms = [0,1,2,3].map(k => `(${A[2][k]}×${B[k][1]})`);
+    const vals = [0,1,2,3].map(k => A[2][k] * B[k][1]);
+    const total = vals.reduce((a,b) => a+b, 0);
+    chkBox.style.display = 'block';
+    chkBox.innerHTML = `
+      <strong style="color:#fbbf24;">Sanity Check on C[2][1] (Practice Matrix):</strong><br/>
+      • <strong>Dot product (Row 2 of A · Col 1 of B):</strong> ${terms.join(' + ')} = ${vals.join(' + ')} = <strong>${total}</strong><br/>
+      • <strong>Sum of the [2][1] cell across P<sup>(0)</sup>..P<sup>(3)</sup>:</strong> ${vals.join(' + ')} = <strong>${total}</strong> ✓ (Identical terms, just grouped by <code>k</code> instead of by cell!)
+    `;
+  } else {
+    chkBox.style.display = 'none';
+  }
+}
+
+function stopOuterAnim() {
+  if (outerTimer) { clearInterval(outerTimer); outerTimer = null; }
+  document.getElementById('btn-outer-play').textContent = '▶ Play k = 0 → 3';
+}
+
+document.querySelectorAll('[data-k]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    stopOuterAnim();
+    outerK = Number(btn.dataset.k);
+    renderOuterTab();
+  });
+});
+document.getElementById('btn-outer-prev').addEventListener('click', () => {
+  stopOuterAnim();
+  outerK = (outerK + 3) % 4;
+  renderOuterTab();
+});
+document.getElementById('btn-outer-next').addEventListener('click', () => {
+  stopOuterAnim();
+  outerK = (outerK + 1) % 4;
+  renderOuterTab();
+});
+document.getElementById('btn-outer-play').addEventListener('click', () => {
+  if (outerTimer) { stopOuterAnim(); return; }
+  outerK = 0;
+  renderOuterTab();
+  document.getElementById('btn-outer-play').textContent = '⏸ Pause';
+  outerTimer = setInterval(() => {
+    outerK++;
+    if (outerK > 3) { stopOuterAnim(); outerK = 3; return; }
+    renderOuterTab();
+  }, 1600);
+});
+document.getElementById('btn-mode-toggle').addEventListener('click', (e) => {
+  symbolicMode = !symbolicMode;
+  e.target.textContent = symbolicMode ? 'Mode: Symbolic (a_rk · b_kc)' : 'Mode: Practice Numbers';
+  renderOuterTab();
+});
+document.getElementById('btn-check-cell').addEventListener('click', (e) => {
+  highlightCheck = !highlightCheck;
+  e.target.classList.toggle('active-pill', highlightCheck);
+  renderOuterTab();
+});
+
+// ==================== TAB 3: THREAD REGISTERS (PART B) ====================
+let thrK = 0;
+let watchT = 1;
+let thrTimer = null;
+
+function renderThreadTab() {
+  const b = threadBounds(watchT);
+  document.querySelectorAll('.wt-lbl').forEach(el => el.textContent = watchT);
+  document.querySelectorAll('.tk-lbl').forEach(el => el.textContent = thrK);
+  document.querySelectorAll('[data-tk]').forEach(btn => btn.classList.toggle('active-pill', Number(btn.dataset.tk) === thrK));
+  document.querySelectorAll('[data-wt]').forEach(btn => btn.classList.toggle('active-pill', Number(btn.dataset.wt) === watchT));
+
+  // Matrix A showing only the 2 elements read by watchT at col thrK
+  let htmlA = '<tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    htmlA += `<tr><th>${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const readByT = c === thrK && (r === b.r0 || r === b.r1);
+      htmlA += `<td class="cell xs ${readByT ? 'hl-a pop' : 'dimmed'}">${A[r][c]}</td>`;
+    }
+    htmlA += '</tr>';
+  }
+  document.getElementById('thr-A').innerHTML = htmlA;
+
+  // Matrix B showing only the 2 elements read by watchT at row thrK
+  let htmlB = '<tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    htmlB += `<tr><th>${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const readByT = r === thrK && (c === b.c0 || c === b.c1);
+      htmlB += `<td class="cell xs ${readByT ? 'hl-b pop' : 'dimmed'}">${B[r][c]}</td>`;
+    }
+    htmlB += '</tr>';
+  }
+  document.getElementById('thr-B').innerHTML = htmlB;
+
+  // Full P^(thrK) with thread's 2x2 patch circled
+  const P = outerGrid(thrK);
+  let htmlP = '<tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    htmlP += `<tr><th>${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const inPatch = (r === b.r0 || r === b.r1) && (c === b.c0 || c === b.c1);
+      htmlP += `<td class="cell sm ${inPatch ? THREAD_COLORS[watchT] + ' hl-circle' : 'dimmed'}">${P[r][c]}</td>`;
+    }
+    htmlP += '</tr>';
+  }
+  document.getElementById('thr-P').innerHTML = htmlP;
+
+  // Registers a[0..1] and b[0..1]
+  const aReg = [A[b.r0][thrK], A[b.r1][thrK]];
+  const bReg = [B[thrK][b.c0], B[thrK][b.c1]];
+  document.getElementById('reg-a').innerHTML = `
+    <div class="reg-cell a-reg">a[0] = ${aReg[0]}<span class="sub">A[${b.r0}][${thrK}]</span></div>
+    <div class="reg-cell a-reg">a[1] = ${aReg[1]}<span class="sub">A[${b.r1}][${thrK}]</span></div>`;
+  document.getElementById('reg-b').innerHTML = `
+    <div class="reg-cell b-reg">b[0] = ${bReg[0]}<span class="sub">B[${thrK}][${b.c0}]</span></div>
+    <div class="reg-cell b-reg">b[1] = ${bReg[1]}<span class="sub">B[${thrK}][${b.c1}]</span></div>`;
+
+  // Compute previous sums and new sums
+  const prev = sumOuterGrids(thrK - 1);
+  const curr = sumOuterGrids(thrK);
+  const rows = [b.r0, b.r1];
+  const cols = [b.c0, b.c1];
+
+  let sumsHtml = '<table class="matrix-table"><tr><th></th><th>j=0 (col ' + b.c0 + ')</th><th>j=1 (col ' + b.c1 + ')</th></tr>';
+  for (let i = 0; i < 2; i++) {
+    sumsHtml += `<tr><th>i=${i} (row ${rows[i]})</th>`;
+    for (let j = 0; j < 2; j++) {
+      const prevVal = thrK === 0 ? 0 : prev[rows[i]][cols[j]];
+      const prod = aReg[i] * bReg[j];
+      const nextVal = curr[rows[i]][cols[j]];
+      sumsHtml += `<td class="cell sum-reg" style="width:140px; height:56px;">
+        sum[${i}][${j}] = <strong>${nextVal}</strong>
+        <span class="sub">${prevVal} + (${aReg[i]}×${bReg[j]} = ${prod})</span>
+      </td>`;
+    }
+    sumsHtml += '</tr>';
+  }
+  sumsHtml += '</table>';
+  document.getElementById('reg-sums').innerHTML = sumsHtml;
+
+  document.getElementById('thr-summary').innerHTML =
+    `At step <code>k = ${thrK}</code>, Thread <code>${watchT}</code> did ` +
+    `<strong>2 + 2 = 4 shared-memory reads</strong> and <strong>2 × 2 = 4 multiply-adds</strong> ` +
+    `(only <strong>1 read per multiply-add</strong>, vs 2 reads per multiply-add for a 1×1 thread!).`;
+}
+
+function stopThrAnim() {
+  if (thrTimer) { clearInterval(thrTimer); thrTimer = null; }
+  document.getElementById('btn-t-play').textContent = '▶ Animate k = 0 → 3';
+}
+
+document.querySelectorAll('[data-tk]').forEach(btn => {
+  btn.addEventListener('click', () => { stopThrAnim(); thrK = Number(btn.dataset.tk); renderThreadTab(); });
+});
+document.querySelectorAll('[data-wt]').forEach(btn => {
+  btn.addEventListener('click', () => { stopThrAnim(); watchT = Number(btn.dataset.wt); renderThreadTab(); });
+});
+document.getElementById('btn-t-play').addEventListener('click', () => {
+  if (thrTimer) { stopThrAnim(); return; }
+  thrK = 0;
+  renderThreadTab();
+  document.getElementById('btn-t-play').textContent = '⏸ Pause';
+  thrTimer = setInterval(() => {
+    thrK++;
+    if (thrK > 3) { stopThrAnim(); thrK = 3; return; }
+    renderThreadTab();
+  }, 1700);
+});
+
+// ==================== TAB 4: PATCH SIZES & REGISTER WALL (PART C) ====================
+let patchSize = 1;
+
+function renderTradeoffTab() {
+  document.querySelectorAll('[data-ps]').forEach(b => b.classList.toggle('active-pill', Number(b.dataset.ps) === patchSize));
+  const TM = patchSize, TN = patchSize;
+  const fmas = TM * TN;
+  const reads = TM + TN;
+  const regs = fmas + TM + TN;
+
+  const titleEl = document.getElementById('ps-title');
+  const visEl = document.getElementById('ps-visual');
+  const capEl = document.getElementById('ps-caption');
+
+  if (patchSize <= 4) {
+    const threads = (4 / TM) * (4 / TN);
+    titleEl.textContent = `${TM}×${TN} Patch in a 4×4 Tile → ${threads} thread${threads > 1 ? 's' : ''}`;
+    let html = '<table class="matrix-table">';
+    const palette = ['t0-bg', 't1-bg', 't2-bg', 't3-bg'];
+    for (let r = 0; r < 4; r++) {
+      html += '<tr>';
+      for (let c = 0; c < 4; c++) {
+        const tid = Math.floor(r / TM) * (4 / TN) + Math.floor(c / TN);
+        const cls = palette[tid % 4];
+        html += `<td class="cell sm ${cls}">t=${tid}</td>`;
+      }
+      html += '</tr>';
+    }
+    html += '</table>';
+    visEl.innerHTML = html;
+    capEl.textContent = `Each thread loads ${TM} value(s) from A + ${TN} value(s) from B at each k-step to update ${fmas} output sum(s).`;
+  } else {
+    titleEl.textContent = `Scaled up: 16×16 Patch (one thread owns 256 outputs!)`;
+    let html = '<div style="display:grid; grid-template-columns:repeat(16, 14px); gap:2px;">';
+    for (let i = 0; i < 256; i++) {
+      html += `<div style="width:14px; height:14px; border-radius:2px; background:rgba(244,63,94,0.45); border:1px solid #fb7185;"></div>`;
+    }
+    html += '</div>';
+    visEl.innerHTML = html;
+    capEl.textContent = `One single thread holds an entire 16×16 = 256-cell accumulator grid PLUS 16 values of a[] PLUS 16 values of b[] — overflowing the 255-register hardware limit!`;
+  }
+
+  const threadsFormula = patchSize <= 4
+    ? `(4 × 4) / (${TM} × ${TN}) = 16 / ${fmas}`
+    : `(tile area) / (16 × 16)`;
+
+  document.getElementById('ps-formulas').innerHTML = `
+    <div style="font-weight:700; margin-bottom:8px; color:#e2e8f0;">Formulas for a ${TM} × ${TN} patch (work out the exact numbers for your paper table!):</div>
+    <div class="formula-row">
+      <span>Threads in 4×4 tile</span>
+      <code>${threadsFormula}</code>
+    </div>
+    <div class="formula-row">
+      <span>SMEM reads per step <code>k</code></span>
+      <code>T<sub>M</sub> + T<sub>N</sub> = ${TM} + ${TN}</code>
+    </div>
+    <div class="formula-row">
+      <span>Multiply-adds per step <code>k</code></span>
+      <code>T<sub>M</sub> · T<sub>N</sub> = ${TM} · ${TN}</code>
+    </div>
+    <div class="formula-row">
+      <span>SMEM reads per multiply-add</span>
+      <code>(${TM} + ${TN}) / (${TM} · ${TN})</code>
+    </div>
+    <div class="formula-row">
+      <span>Registers per thread (sums + a + b)</span>
+      <code>(${TM}·${TN}) + ${TM} + ${TN}</code>
+    </div>
+  `;
+
+  // Bar visualization (relative to 320 scale)
+  const pct = Math.min(100, (regs / 320) * 100);
+  const bar = document.getElementById('ps-bar');
+  bar.style.width = `${Math.max(pct, 3)}%`;
+  bar.style.background = regs > 255 ? '#f43f5e' : (regs > 128 ? '#fbbf24' : '#34d399');
+  document.getElementById('ps-reg-label').innerHTML =
+    regs > 255
+      ? `<span style="color:#fb7185;">${TM}·${TN} + ${TM} + ${TN} > 255 (SPILLS!)</span>`
+      : `<span style="color:#34d399;">fits well under 255</span>`;
+}
+
+document.querySelectorAll('[data-ps]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    patchSize = Number(btn.dataset.ps);
+    renderTradeoffTab();
+  });
+});
+
+// ==================== TAB 1: NORMAL MATMUL (DOT PRODUCT) ====================
+let dotR = 2, dotC = 1, dotK = 0;
+let dotSym = false;
+let dotTimer = null;
+let dotAllTimer = null;
+const dotCompleted = new Set();
+
+function fullCValue(r, c) {
+  let s = 0;
+  for (let k = 0; k < 4; k++) s += A[r][k] * B[k][c];
+  return s;
+}
+
+function partialDotSum(r, c, upToK) {
+  let s = 0;
+  for (let k = 0; k <= upToK; k++) s += A[r][k] * B[k][c];
+  return s;
+}
+
+function renderDotTab() {
+  document.getElementById('dot-r-lbl').textContent = dotR;
+  document.getElementById('dot-c-lbl').textContent = dotC;
+  document.getElementById('dot-rc-lbl').textContent = `${dotR}][${dotC}`;
+  document.querySelectorAll('[data-dk]').forEach(b => {
+    b.classList.toggle('active-pill', Number(b.dataset.dk) === dotK);
+  });
+
+  // Matrix A: highlight Row dotR, pulse (dotR, dotK)
+  let htmlA = '<tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    htmlA += `<tr><th>${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const inRow = r === dotR;
+      const isCur = inRow && c === dotK;
+      const isDone = inRow && c < dotK;
+      const cls = isCur ? 'hl-a pop' : (inRow ? (isDone ? 'hl-a' : 'hl-a') : 'dimmed');
+      const opacityStyle = inRow && c > dotK ? 'opacity:0.55;' : '';
+      const val = dotSym ? `a<sub>${r}${c}</sub>` : A[r][c];
+      htmlA += `<td class="cell sm ${cls}" style="${opacityStyle}">${val}${isCur ? `<span class="sub">k=${dotK}</span>` : ''}</td>`;
+    }
+    htmlA += '</tr>';
+  }
+  document.getElementById('dot-A').innerHTML = htmlA;
+
+  // Matrix B: highlight Col dotC, pulse (dotK, dotC)
+  let htmlB = '<tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    htmlB += `<tr><th>${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const inCol = c === dotC;
+      const isCur = inCol && r === dotK;
+      const cls = isCur ? 'hl-b pop' : (inCol ? 'hl-b' : 'dimmed');
+      const opacityStyle = inCol && r > dotK ? 'opacity:0.55;' : '';
+      const val = dotSym ? `b<sub>${r}${c}</sub>` : B[r][c];
+      htmlB += `<td class="cell sm ${cls}" style="${opacityStyle}">${val}${isCur ? `<span class="sub">k=${dotK}</span>` : ''}</td>`;
+    }
+    htmlB += '</tr>';
+  }
+  document.getElementById('dot-B').innerHTML = htmlB;
+
+  // Matrix C: click any cell to compute its dot product
+  const runningVal = partialDotSum(dotR, dotC, dotK);
+  let htmlC = '<tr><th></th><th>0</th><th>1</th><th>2</th><th>3</th></tr>';
+  for (let r = 0; r < 4; r++) {
+    htmlC += `<tr><th>${r}</th>`;
+    for (let c = 0; c < 4; c++) {
+      const isTarget = r === dotR && c === dotC;
+      const key = `${r},${c}`;
+      const wasDone = dotCompleted.has(key);
+      let displayVal, subLbl = '';
+      if (isTarget) {
+        displayVal = dotSym ? `C<sub>${r}${c}</sub>` : runningVal;
+        subLbl = dotK === 3 ? 'done!' : `k=0..${dotK}`;
+      } else if (wasDone) {
+        displayVal = dotSym ? `C<sub>${r}${c}</sub>` : fullCValue(r, c);
+        subLbl = '✓';
+      } else {
+        displayVal = '?';
+        subLbl = `(${r},${c})`;
+      }
+      const cls = isTarget ? 'hl-cell-target' : (wasDone ? 'hl-done' : '');
+      htmlC += `<td class="cell sm ${cls}" data-dot-rc="${r},${c}" style="cursor:pointer;">
+        ${displayVal}<span class="sub">${subLbl}</span>
+      </td>`;
+    }
+    htmlC += '</tr>';
+  }
+  const tblC = document.getElementById('dot-C');
+  tblC.innerHTML = htmlC;
+  tblC.querySelectorAll('[data-dot-rc]').forEach(td => {
+    td.addEventListener('click', () => {
+      stopDotAnims();
+      const [r, c] = td.dataset.dotRc.split(',').map(Number);
+      dotR = r; dotC = c; dotK = 0;
+      renderDotTab();
+    });
+  });
+
+  // Equation ribbon showing all 4 terms of the dot product
+  let rib = `<div style="font-weight:700; color:#34d399;">C[${dotR}][${dotC}] =</div>`;
+  for (let k = 0; k < 4; k++) {
+    if (k > 0) rib += `<span style="color:var(--muted); font-weight:700;">+</span>`;
+    const stateCls = k === dotK ? 'active-term' : (k < dotK ? 'done-term' : 'pending-term');
+    const aVal = dotSym ? `a<sub>${dotR}${k}</sub>` : A[dotR][k];
+    const bVal = dotSym ? `b<sub>${k}${dotC}</sub>` : B[k][dotC];
+    const prod = A[dotR][k] * B[k][dotC];
+    rib += `<div class="dot-term ${stateCls}" data-jump-dk="${k}" style="cursor:pointer;">
+      <div><span style="color:var(--a-col);">${aVal}</span> × <span style="color:var(--b-row);">${bVal}</span></div>
+      <div style="font-size:0.74rem; color:${k <= dotK ? '#e2e8f0' : 'var(--muted)'};">
+        ${dotSym ? `k = ${k}` : (k <= dotK ? `= ${prod} (k=${k})` : `k = ${k}`)}
+      </div>
+    </div>`;
+  }
+  rib += `<span style="color:var(--muted); font-weight:700;">=</span>`;
+  rib += `<div class="dot-term" style="border-color:#34d399; background:rgba(52,211,153,0.18); color:#d1fae5;">
+    <div style="font-size:1rem;"><strong>${dotSym ? `Σ<sub>k=0..${dotK}</sub>` : runningVal}</strong></div>
+    <div style="font-size:0.72rem; opacity:0.85;">${dotK === 3 ? 'final C['+dotR+']['+dotC+']' : 'running sum'}</div>
+  </div>`;
+  const ribEl = document.getElementById('dot-ribbon');
+  ribEl.innerHTML = rib;
+  ribEl.querySelectorAll('[data-jump-dk]').forEach(el => {
+    el.addEventListener('click', () => {
+      stopDotAnims();
+      dotK = Number(el.dataset.jumpDk);
+      if (dotK === 3) dotCompleted.add(`${dotR},${dotC}`);
+      renderDotTab();
+    });
+  });
+}
+
+function stopDotAnims() {
+  if (dotTimer) { clearInterval(dotTimer); dotTimer = null; }
+  if (dotAllTimer) { clearInterval(dotAllTimer); dotAllTimer = null; }
+  document.getElementById('btn-dot-play').textContent = '▶ Animate This Cell (k = 0 → 3)';
+  document.getElementById('btn-dot-all').textContent = '▶▶ Animate Whole Matrix C';
+}
+
+document.querySelectorAll('[data-dk]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    stopDotAnims();
+    dotK = Number(btn.dataset.dk);
+    if (dotK === 3) dotCompleted.add(`${dotR},${dotC}`);
+    renderDotTab();
+  });
+});
+document.getElementById('btn-dot-prev').addEventListener('click', () => {
+  stopDotAnims();
+  dotK = (dotK + 3) % 4;
+  renderDotTab();
+});
+document.getElementById('btn-dot-next').addEventListener('click', () => {
+  stopDotAnims();
+  dotK = (dotK + 1) % 4;
+  if (dotK === 3) dotCompleted.add(`${dotR},${dotC}`);
+  renderDotTab();
+});
+document.getElementById('btn-dot-sym').addEventListener('click', (e) => {
+  dotSym = !dotSym;
+  e.target.textContent = dotSym ? 'Mode: Symbolic (a_rk · b_kc)' : 'Mode: Practice Numbers';
+  renderDotTab();
+});
+document.getElementById('btn-dot-play').addEventListener('click', () => {
+  if (dotTimer) { stopDotAnims(); return; }
+  stopDotAnims();
+  dotK = 0;
+  renderDotTab();
+  document.getElementById('btn-dot-play').textContent = '⏸ Pause';
+  dotTimer = setInterval(() => {
+    dotK++;
+    if (dotK > 3) {
+      dotCompleted.add(`${dotR},${dotC}`);
+      dotK = 3;
+      stopDotAnims();
+      renderDotTab();
+      return;
+    }
+    if (dotK === 3) dotCompleted.add(`${dotR},${dotC}`);
+    renderDotTab();
+  }, 1100);
+});
+document.getElementById('btn-dot-all').addEventListener('click', () => {
+  if (dotAllTimer) { stopDotAnims(); return; }
+  stopDotAnims();
+  dotCompleted.clear();
+  let idx = 0;
+  dotR = 0; dotC = 0; dotK = 0;
+  renderDotTab();
+  document.getElementById('btn-dot-all').textContent = '⏸ Stop Matrix Sweep';
+  dotAllTimer = setInterval(() => {
+    dotK++;
+    if (dotK > 3) {
+      dotCompleted.add(`${dotR},${dotC}`);
+      idx++;
+      if (idx >= 16) {
+        dotK = 3;
+        stopDotAnims();
+        renderDotTab();
+        return;
+      }
+      dotR = Math.floor(idx / 4);
+      dotC = idx % 4;
+      dotK = 0;
+    }
+    if (dotK === 3) dotCompleted.add(`${dotR},${dotC}`);
+    renderDotTab();
+  }, 420);
+});
+
+// ==================== TAB 6: H100 SM, BLOCKS & MEMORY HIERARCHY ====================
+let hStep = 1;
+let hTimer = null;
+
+// Build 132-SM mini grid once
+(function buildSMGrid() {
+  const g = document.getElementById('h-sm-grid');
+  let html = '';
+  for (let i = 0; i < 132; i++) {
+    html += `<div class="sm-dot ${i === 0 ? 'sm0' : ''}" title="SM #${i}"></div>`;
+  }
+  g.innerHTML = html;
+})();
+
+function renderH100Tab() {
+  const thr = Number(document.getElementById('h-thr').value);
+  const reg = Number(document.getElementById('h-reg').value);
+  const smemKB = Number(document.getElementById('h-smem').value);
+
+  const warpsPerBlk = thr / 32;
+  const byThr = Math.floor(2048 / thr);
+  const byReg = Math.floor(65536 / (thr * reg));
+  const smemIllegal = smemKB > 48;
+  const bySmem = smemIllegal ? 0 : Math.floor(228 / smemKB);
+  const byCap = 32;
+  const blkPerSM = Math.min(byThr, byReg, bySmem, byCap);
+
+  // Highlight active step layer & buttons
+  document.querySelectorAll('[data-hs]').forEach(b => {
+    b.classList.toggle('active-pill', Number(b.dataset.hs) === hStep);
+  });
+  for (let s = 1; s <= 5; s++) {
+    const el = document.getElementById(`hs-layer-${s}`);
+    el.classList.toggle('active-step', s === hStep);
+    el.classList.toggle('dim-step', s !== hStep);
+  }
+
+  // Step 2: 4 limits & resident blocks
+  const limits = [
+    { name: 'Threads', calc: `⌊2,048 / ${thr}⌋`, val: byThr },
+    { name: 'Registers', calc: `⌊65,536 / (${thr}×${reg})⌋`, val: byReg },
+    { name: 'Shared Mem', calc: smemIllegal ? `${smemKB} KB > 48 KB max!` : `⌊228 KB / ${smemKB} KB⌋`, val: bySmem },
+    { name: 'Hard Cap', calc: 'max 32 / SM', val: byCap },
+  ];
+  document.getElementById('h-blksm-badge').textContent = smemIllegal
+    ? 'blk/SM = 0 (INVALID: SMEM > 48 KB)'
+    : `blk/SM = ${blkPerSM}  (${blkPerSM * thr} threads/SM)`;
+
+  document.getElementById('h-limits').innerHTML = limits.map(l => {
+    const isBot = l.val === blkPerSM;
+    return `<div class="limit-card ${isBot ? 'bottleneck' : ''}">
+      <div style="color:${isBot ? '#fda4af' : 'var(--muted)'}; font-weight:700;">${l.name}${isBot ? ' (LIMIT)' : ''}</div>
+      <div style="margin:3px 0;">${l.calc}</div>
+      <div style="font-size:1rem; font-weight:800; color:${isBot ? '#fb7185' : '#e2e8f0'};">→ ${l.val} blk</div>
+    </div>`;
+  }).join('');
+
+  if (blkPerSM === 0) {
+    document.getElementById('h-blks').innerHTML =
+      `<span style="color:#fb7185; font-size:0.82rem; font-family:var(--mono);">Kernel cannot launch: static __shared__ exceeds 48 KB (49,152 B) per block!</span>`;
+  } else {
+    let chips = '';
+    for (let i = 0; i < blkPerSM; i++) {
+      chips += `<div class="blk-chip">Block #${i} (${thr} thr · ${smemKB} KB)</div>`;
+    }
+    document.getElementById('h-blks').innerHTML = chips;
+  }
+
+  // Step 3: 4 quadrants & warps
+  const totalWarps = blkPerSM * warpsPerBlk;
+  const warpsPerQuad = totalWarps / 4;
+  document.getElementById('h-warp-badge').textContent =
+    `${totalWarps} warps/SM (${totalWarps}/64 max) · ${warpsPerQuad} warps/quadrant`;
+  let qHtml = '';
+  for (let q = 0; q < 4; q++) {
+    const count = Math.floor(totalWarps / 4) + (q < (totalWarps % 4) ? 1 : 0);
+    let dots = '';
+    for (let w = 0; w < count; w++) dots += '<span class="warp-pill" title="1 warp = 32 threads"></span>';
+    qHtml += `<div class="quad-box">
+      <div style="font-weight:700; color:#e2e8f0;">Quadrant ${q}</div>
+      <div style="color:var(--muted); font-size:0.7rem;">32 FP32 lanes · ${count} warp${count === 1 ? '' : 's'}</div>
+      <div class="warp-dots">${dots || '<span style="color:#fb7185;">idle</span>'}</div>
+    </div>`;
+  }
+  document.getElementById('h-quads').innerHTML = qHtml;
+
+  // Step 4: Block's SMEM
+  const totalSmemUsed = blkPerSM * smemKB;
+  document.getElementById('h-smem-badge').textContent = smemIllegal
+    ? `${smemKB} KB > 48 KB LIMIT!`
+    : `${smemKB} KB/blk · ${totalSmemUsed} / 228 KB on SM`;
+  document.getElementById('h-smem-desc').innerHTML = smemIllegal
+    ? `<span style="color:#fb7185;"><strong>Blocked!</strong> Static <code>__shared__</code> arrays are capped at <strong>48 KB (49,152 bytes) per block</strong>. That's why a 128×128 tile with BK=64 (64 KB) cannot compile/run.</span>`
+    : `Owned by <strong>1 block</strong> (all <strong>${thr} threads</strong> share it). Threads cooperatively copy <code>A</code> and <code>B</code> chunks from HBM → SMEM (32 banks × 4 bytes). With <strong>${blkPerSM}</strong> resident block(s), this SM uses <strong>${totalSmemUsed} KB</strong> out of its <strong>228 KB</strong> SMEM pool.`;
+
+  // Step 5: Thread's registers
+  const totalRegsUsed = blkPerSM * thr * reg;
+  document.getElementById('h-reg-badge').textContent = `${reg} / 255 regs per thread`;
+  document.getElementById('h-reg-desc').innerHTML =
+    `Private to <strong>1 thread</strong>: holds <code>a[]</code>, <code>b[]</code>, and its running output sums <code>acc[][]</code>. Max <strong>255 regs/thread</strong> (beyond 255 spills to slow local memory). Across <strong>${blkPerSM}</strong> block(s) × <strong>${thr}</strong> threads, this SM uses <strong>${totalRegsUsed.toLocaleString()}</strong> of its <strong>65,536</strong> registers (${Math.round(totalRegsUsed / 655.36)}%).`;
+}
+
+function stopHAnim() {
+  if (hTimer) { clearInterval(hTimer); hTimer = null; }
+  document.getElementById('btn-h-play').textContent = '▶ Play Top → Bottom (1 → 5)';
+}
+
+document.querySelectorAll('[data-hs]').forEach(btn => {
+  btn.addEventListener('click', () => { stopHAnim(); hStep = Number(btn.dataset.hs); renderH100Tab(); });
+});
+document.querySelectorAll('[data-click-hs]').forEach(el => {
+  el.addEventListener('click', () => { stopHAnim(); hStep = Number(el.dataset.clickHs); renderH100Tab(); });
+});
+['h-thr', 'h-reg', 'h-smem'].forEach(id => {
+  document.getElementById(id).addEventListener('change', renderH100Tab);
+});
+document.getElementById('btn-h-play').addEventListener('click', () => {
+  if (hTimer) { stopHAnim(); return; }
+  hStep = 1;
+  renderH100Tab();
+  document.getElementById('btn-h-play').textContent = '⏸ Pause';
+  hTimer = setInterval(() => {
+    hStep++;
+    if (hStep > 5) { stopHAnim(); hStep = 5; renderH100Tab(); return; }
+    renderH100Tab();
+  }, 1800);
+});
+
+// Initial renders
+renderDotTab();
+renderPatchTab();
+renderOuterTab();
+renderThreadTab();
+renderTradeoffTab();
+renderH100Tab();
+</script>
+</body>
+</html>

@@ -1,0 +1,2046 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Warp’s Own Tile — Step-by-Step Visual Guide (Problem 5)</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --card-border: #2c3b52;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --accent: #312e81;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f43f5e;
+      --chart-1: #38bdf8;
+      --chart-2: #34d399;
+      --chart-3: #fbbf24;
+      --chart-4: #a78bfa;
+      --chart-5: #f472b6;
+      --chart-6: #22d3ee;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 20px 16px 40px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.9em;
+      background: rgba(148, 163, 184, 0.14);
+      padding: 1px 6px;
+      border-radius: 5px;
+      color: var(--foreground);
+    }
+
+    .container {
+      max-width: 1020px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    .header h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .header p {
+      margin: 4px 0 0;
+      color: var(--muted-foreground);
+      font-size: 14px;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+    }
+    .btn:hover:not(:disabled) {
+      border-color: var(--primary);
+    }
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .btn-primary:hover:not(:disabled) {
+      opacity: 0.92;
+    }
+    .btn-soft {
+      background: var(--content);
+    }
+
+    /* Cards & Surfaces */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .panel-box {
+      background: var(--content);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+
+    /* Step Nav */
+    .step-nav {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+    .step-btn {
+      flex-shrink: 0;
+      padding: 9px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 140ms ease;
+    }
+    .step-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: var(--primary-foreground);
+    }
+
+    /* Typography helpers */
+    .kicker {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--chart-1);
+    }
+    .section-title {
+      margin: 2px 0 0;
+      font-size: 18px;
+      font-weight: 700;
+    }
+    .lead {
+      margin: 0;
+      color: var(--muted-foreground);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .lead b { color: var(--foreground); }
+
+    .row-between {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .btn-group {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Narration Banner */
+    .narration {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(99, 102, 241, 0.14);
+      border: 1px solid rgba(99, 102, 241, 0.45);
+      font-size: 13px;
+      color: var(--foreground);
+    }
+    .narration-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--chart-1);
+      flex-shrink: 0;
+    }
+
+    /* Grids */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .grid-2-split {
+      display: grid;
+      grid-template-columns: 7fr 5fr;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 820px) {
+      .grid-3, .grid-2-split {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--muted-foreground);
+    }
+    .stat-value {
+      font-size: 19px;
+      font-weight: 700;
+      margin-top: 3px;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-sub {
+      font-size: 12px;
+      color: var(--muted-foreground);
+      margin-top: 4px;
+    }
+
+    /* Canvas Wrapper */
+    .canvas-wrap {
+      background: var(--content);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 12px;
+      overflow-x: auto;
+    }
+    .canvas-wrap canvas {
+      display: block;
+      max-width: 100%;
+      margin: 0 auto;
+    }
+
+    /* Controls bar */
+    .control-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: var(--content);
+      border: 1px solid var(--card-border);
+      font-size: 12px;
+    }
+    .control-bar input[type="range"] {
+      flex: 1;
+      min-width: 140px;
+      accent-color: var(--primary);
+    }
+    .control-bar input[type="number"] {
+      width: 66px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      font-family: var(--mono);
+      font-size: 13px;
+    }
+
+    /* Table */
+    .table-wrap {
+      background: var(--content);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      overflow-x: auto;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      text-align: left;
+    }
+    th {
+      padding: 10px 10px;
+      color: var(--muted-foreground);
+      border-bottom: 1px solid var(--border);
+      font-weight: 600;
+    }
+    td {
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr { cursor: pointer; transition: background 120ms ease; }
+    tbody tr:hover { background: rgba(99, 102, 241, 0.12); }
+    tbody tr.active-row { background: rgba(99, 102, 241, 0.24); font-weight: 600; }
+    .num { text-align: right; font-family: var(--mono); }
+    .badge-best {
+      display: inline-block;
+      margin-left: 5px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--success);
+      color: #06281c;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .badge-pill {
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+
+    /* Glossary */
+    .glossary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 10px;
+      font-size: 12px;
+    }
+
+    /* Zoom Cards */
+    .zoom-card {
+      background: var(--content);
+      border: 2px solid var(--card-border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color 180ms ease, opacity 180ms ease;
+    }
+    .zoom-card.active {
+      border-color: var(--primary);
+    }
+    .zoom-math {
+      font-size: 12px;
+      color: var(--muted-foreground);
+      line-height: 1.55;
+    }
+    .zoom-math b { color: var(--foreground); }
+
+    /* Footer */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 6px;
+    }
+    .hidden { display: none !important; }
+    .dashed-note {
+      padding: 7px 11px;
+      border-radius: 8px;
+      border: 1px dashed var(--border);
+      color: var(--muted-foreground);
+      font-size: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <header class="header">
+      <div>
+        <h1>The Warp’s Own Tile — Step-by-Step Visual Guide</h1>
+        <p>Problem 5 · Zero jargon · Every animation pauses 1 second per step so you can follow along easily.</p>
+      </div>
+      <button id="toggleGlossary" class="btn">Plain-English Word Key</button>
+    </header>
+
+    <!-- Collapsible Plain-English Glossary -->
+    <section id="glossaryPanel" class="card hidden" style="padding: 16px;">
+      <div class="kicker">Homework Word → Everyday Meaning</div>
+      <div class="glossary-grid">
+        <div class="panel-box">
+          <b>Block tile (32 × 64)</b>
+          <div class="stat-sub">The whole big grid of 2,048 answer squares to fill in (32 rows tall, 64 columns wide).</div>
+        </div>
+        <div class="panel-box">
+          <b>Thread → 2 × 4 patch</b>
+          <div class="stat-sub">One <b>worker</b> who owns a tiny <b>2 tall × 4 wide</b> mini-box (8 squares). 256 workers total.</div>
+        </div>
+        <div class="panel-box">
+          <b>Warp (32 threads)</b>
+          <div class="stat-sub">A <b>team of 32 workers</b> moving in lockstep. 256 ÷ 32 = <b>8 teams</b> (Warps 0–7).</div>
+        </div>
+        <div class="panel-box">
+          <b>Lane (0 to 31)</b>
+          <div class="stat-sub">A worker’s <b>badge number</b> inside their team of 32.</div>
+        </div>
+        <div class="panel-box">
+          <b>Step k (A’s &amp; B’s chunks)</b>
+          <div class="stat-sub">One round of work: each square needs 1 value from its <b>row in A</b> (left) and 1 from its <b>column in B</b> (top).</div>
+        </div>
+        <div class="panel-box">
+          <b>acc[i][j]</b>
+          <div class="stat-sub">A worker’s 8 running-total scorecards — row <code>i</code> (0 or 1), col <code>j</code> (0–3) inside their patch.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Step Navigation -->
+    <nav class="step-nav" aria-label="Steps">
+      <button data-step="0" class="step-btn active">1. Why Shape Matters</button>
+      <button data-step="1" class="step-btn">2. Part (a): Left-to-Right</button>
+      <button data-step="2" class="step-btn">3. Part (b): Compare Shapes</button>
+      <button data-step="3" class="step-btn">4. Part (b): All 8 Warps</button>
+      <button data-step="4" class="step-btn">5. Part (c): Find (21, 37)</button>
+    </nav>
+
+    <!-- ========================================================== -->
+    <!-- STEP 1: WHY SHAPE MATTERS (SIMPLE 4-PART STORY + RACE)     -->
+    <!-- ========================================================== -->
+    <section id="step-0" class="card step-panel">
+      <div class="row-between">
+        <div>
+          <div class="kicker">Step 1 of 5 — Why Does Shape Matter?</div>
+          <h2 class="section-title">Start tiny: filling 16 boxes in a multiplication table</h2>
+        </div>
+        <div class="btn-group">
+          <button id="s1StartRace" class="btn btn-primary">▶ Start Race (1s / trip)</button>
+          <button id="s1PauseRace" class="btn btn-soft hidden">⏸ Pause</button>
+          <button id="s1StepTrip" class="btn btn-soft">+1 Trip</button>
+          <button id="s1JumpEnd" class="btn btn-soft">Show Finish</button>
+        </div>
+      </div>
+
+      <!-- 3 Super-Short Numbered Rules (impossible to lose the thread) -->
+      <div class="grid-3">
+        <div class="panel-box">
+          <div class="kicker" style="color: var(--chart-1);">1. The Job</div>
+          <div style="font-size: 13px; margin-top: 4px;">
+            Each answer box is simply <b>Left × Top</b>. Both shapes below have the <b>exact same 16 boxes</b> to fill.
+          </div>
+        </div>
+        <div class="panel-box">
+          <div class="kicker" style="color: var(--warning);">2. What Is Slow?</div>
+          <div style="font-size: 13px; margin-top: 4px;">
+            <b>Multiplying is instant.</b> Walking to the shelf to <b>fetch a number</b> (Left or Top) is <b>slow</b> (1 trip = 1 second).
+          </div>
+        </div>
+        <div class="panel-box">
+          <div class="kicker" style="color: var(--success);">3. The Secret</div>
+          <div style="font-size: 13px; margin-top: 4px;">
+            If you shape the 16 boxes as a <b>square</b>, every fetched number gets <b>reused 4 times</b> → half as many slow trips!
+          </div>
+        </div>
+      </div>
+
+      <!-- Live 1-sentence narration for the current trip -->
+      <div class="narration">
+        <span class="narration-dot"></span>
+        <span id="s1Narration">Press “Start Race” — both teams need to fill 16 boxes. Watch who finishes first when each shelf trip takes 1 second!</span>
+      </div>
+
+      <!-- Side-by-Side 16-Box Race Canvas -->
+      <div class="canvas-wrap">
+        <canvas id="canvasStep1" width="840" height="335"></canvas>
+      </div>
+
+      <!-- Bridge from Tiny 16-Box Example -> Actual Homework (256 Boxes) -->
+      <div class="panel-box" style="border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.08);">
+        <div class="kicker" style="color: var(--success);">4. Now Scale That Exact Same Idea to Our Homework</div>
+        <p style="margin: 6px 0 10px; font-size: 13.5px; color: var(--foreground); line-height: 1.6;">
+          In our homework, one team (a <b>warp</b> of 32 workers) fills <b>256 boxes</b> instead of 16.
+          Left numbers come from <b>A</b>, Top numbers come from <b>B</b>. The exact same rule applies:
+        </p>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; font-size: 13px;">
+          <div style="background: var(--card); border: 1px solid rgba(251, 191, 36, 0.5); border-radius: 9px; padding: 10px 12px;">
+            <b style="color: var(--warning);">Skinny Strip: 4 rows × 64 cols (256 boxes)</b>
+            <div style="color: var(--muted-foreground); margin-top: 4px;">
+              Needs <b>4</b> from A + <b>64</b> from B = <b style="color: var(--warning);">68 slow trips</b>.<br />
+              Each B number is only reused <b>4 times</b> → slow!
+            </div>
+          </div>
+          <div style="background: var(--card); border: 1px solid rgba(52, 211, 153, 0.55); border-radius: 9px; padding: 10px 12px;">
+            <b style="color: var(--success);">Square Box: 16 rows × 16 cols (256 boxes)</b>
+            <div style="color: var(--muted-foreground); margin-top: 4px;">
+              Needs <b>16</b> from A + <b>16</b> from B = <b style="color: var(--success);">32 slow trips</b>.<br />
+              Every A &amp; B number is reused <b>16 times</b> → <b>2× faster!</b>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- STEP 2: PART (a) — LEFT-TO-RIGHT DEALING                   -->
+    <!-- ========================================================== -->
+    <section id="step-1" class="card step-panel hidden">
+      <div class="row-between">
+        <div>
+          <div class="kicker">Step 2 of 5 — Part (a)</div>
+          <h2 class="section-title">Dealing patches left to right, then down</h2>
+        </div>
+        <div class="btn-group">
+          <button id="s2Replay" class="btn btn-primary">▶ Animate Dealing (1s / worker)</button>
+          <button id="s2PauseBtn" class="btn btn-soft hidden">⏸ Pause</button>
+          <button id="s2StepOne" class="btn btn-soft">+1 Worker</button>
+          <button id="s2ShowAll" class="btn btn-soft">Show All 32</button>
+        </div>
+      </div>
+
+      <p class="lead">
+        The big <b>32 × 64</b> grid holds <b>16 patches across</b> (<code>64 ÷ 4 = 16</code>) and <b>16 patches down</b> (<code>32 ÷ 2 = 16</code>).
+        Handing patches left-to-right to <b>Warp 0</b> (workers 0–31) gives workers <b>0–15</b> the whole first row of patches,
+        and workers <b>16–31</b> the whole second row of patches.
+      </p>
+
+      <div class="narration">
+        <span class="narration-dot"></span>
+        <span id="s2Narration">Press “Animate Dealing” to watch each worker (0 → 31) claim their 2×4 patch with a 1-second pause each.</span>
+      </div>
+
+      <div class="control-bar">
+        <label for="s2Slider" style="color: var(--muted-foreground); font-weight: 600;">Workers dealt so far:</label>
+        <input id="s2Slider" type="range" min="1" max="32" value="32" />
+        <span id="s2CountLabel" style="font-family: var(--mono); font-weight: 700;">32 / 32 (lanes 0–31)</span>
+      </div>
+
+      <div class="canvas-wrap">
+        <canvas id="canvasStep2" width="840" height="400"></canvas>
+      </div>
+
+      <div class="grid-3">
+        <div class="panel-box">
+          <div class="stat-label">Region Warp 0 owns</div>
+          <div id="s2RegionText" class="stat-value" style="font-size: 17px;">Top 4 × 64 strip</div>
+          <div class="stat-sub">2 × 16 patches → rows 0–3, cols 0–63</div>
+        </div>
+        <div class="panel-box">
+          <div class="stat-label">Values from A’s chunk (rows)</div>
+          <div id="s2AText" class="stat-value" style="color: var(--chart-1);">4 values</div>
+          <div class="stat-sub">One per row covered</div>
+        </div>
+        <div class="panel-box">
+          <div class="stat-label">Values from B’s chunk (cols)</div>
+          <div id="s2BText" class="stat-value" style="color: var(--chart-2);">64 values</div>
+          <div id="s2TotalSub" class="stat-sub">Total per step: <b>4 + 64 = 68 values</b></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- STEP 3: PART (b) — COMPARE ALL RECTANGLES                  -->
+    <!-- ========================================================== -->
+    <section id="step-2" class="card step-panel hidden">
+      <div class="row-between">
+        <div>
+          <div class="kicker">Step 3 of 5 — Part (b)</div>
+          <h2 class="section-title">Every rectangle of 32 patches that fits inside 16 × 16 patches</h2>
+        </div>
+        <button id="s3AnimateShapes" class="btn btn-primary">▶ Animate All 4 Shapes (1s each)</button>
+      </div>
+
+      <p class="lead">
+        Click any shape (or play the 1-second walkthrough) to watch Warp 0 reshape itself and compare how many values from <b>A</b> and <b>B</b> it asks for at one step.
+      </p>
+
+      <!-- Part (b) Quick Q&A: Why 32 patches & relationship to 16x16 -->
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 10px;">
+        <div class="panel-box" style="font-size: 12.5px; line-height: 1.6;">
+          <div class="kicker" style="color: var(--chart-1);">Q: Why 32 patches?</div>
+          <div style="margin-top: 4px; color: var(--muted-foreground);">
+            • Hardware groups workers into teams (<b>warps</b>) of <b>32 workers</b> (<code>256 ÷ 8 = 32</code>).<br />
+            • Each worker owns <b>1 patch</b> (a <code>2 × 4</code> mini-box).<br />
+            • So 1 warp = <code>32 workers × 1 patch</code> = <b style="color: var(--foreground);">32 patches</b>.
+          </div>
+        </div>
+        <div class="panel-box" style="font-size: 12.5px; line-height: 1.6;">
+          <div class="kicker" style="color: var(--success);">Q: How do 32 patches relate to 16 × 16 patches?</div>
+          <div style="margin-top: 4px; color: var(--muted-foreground);">
+            • <b style="color: var(--foreground);">16 × 16 = 256 patches</b> is the <b>whole board</b> (<code>32÷2 = 16</code> tall, <code>64÷4 = 16</code> wide).<br />
+            • <b style="color: var(--foreground);">32 patches</b> is <b>1 team’s share</b> (<code>256 ÷ 8 = 32</code>).<br />
+            • Any rectangle <code>rows × cols = 32</code> must have <code>rows ≤ 16</code> and <code>cols ≤ 16</code> so it doesn’t stick outside the board! (That rules out <code>1×32</code> and <code>32×1</code>.)
+          </div>
+        </div>
+      </div>
+
+      <div class="narration">
+        <span class="narration-dot"></span>
+        <span id="s3Narration">Showing the best shape: 8 × 4 patches = 16 × 16 elements → only 16 + 16 = 32 values per step!</span>
+      </div>
+
+      <div class="btn-group">
+        <button data-shape="0" class="shape-btn btn btn-soft">2 × 16 patches (4 × 64)</button>
+        <button data-shape="1" class="shape-btn btn btn-soft">4 × 8 patches (8 × 32)</button>
+        <button data-shape="2" class="shape-btn btn btn-primary">8 × 4 patches (16 × 16) ★ Best</button>
+        <button data-shape="3" class="shape-btn btn btn-soft">16 × 2 patches (32 × 8)</button>
+        <span class="dashed-note">1 × 32 &amp; 32 × 1 don’t fit (grid is only 16 × 16 patches)</span>
+      </div>
+
+      <div class="grid-2-split">
+        <div class="canvas-wrap">
+          <canvas id="canvasStep3" width="540" height="360"></canvas>
+        </div>
+
+        <div style="display: flex; flex-direction: column; gap: 12px;">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Patches</th>
+                  <th>Elements</th>
+                  <th class="num">A</th>
+                  <th class="num">B</th>
+                  <th class="num">Total</th>
+                </tr>
+              </thead>
+              <tbody id="shapeTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="panel-box" style="font-size: 12.5px; line-height: 1.6;">
+            <b>Wait — why does 8 × 4 patches make a SQUARE?</b>
+            <p style="margin: 6px 0; color: var(--muted-foreground);">
+              Each single patch is <b>short and wide</b> (2 tall × 4 wide).
+              Stacking <b>8 patches tall</b> and <b>4 patches wide</b> cancels out the lopsidedness:
+            </p>
+            <div style="font-family: var(--mono); background: var(--card); border: 1px solid var(--border); padding: 7px 10px; border-radius: 7px; margin: 6px 0;">
+              Height = 8 × 2 = 16 rows &nbsp;|&nbsp; Width = 4 × 4 = 16 cols
+            </div>
+            <p style="margin: 6px 0 0; color: var(--muted-foreground);">
+              Result: a perfect <b>16 × 16 square</b> needing only <b>16 + 16 = 32</b> values per step — cutting memory traffic by <b>more than half</b> (32 vs 68)!
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- STEP 4: PART (b) — WHOLE TILE SPLIT INTO 8 WARPS           -->
+    <!-- ========================================================== -->
+    <section id="step-3" class="card step-panel hidden">
+      <div class="row-between">
+        <div>
+          <div class="kicker">Step 4 of 5 — Part (b) Drawing</div>
+          <h2 class="section-title">The whole 32 × 64 tile split into 8 square warp tiles</h2>
+        </div>
+        <div class="btn-group">
+          <button id="s4AnimateWarps" class="btn btn-primary">▶ Tour Warps 0 → 7 (1s each)</button>
+          <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted-foreground); cursor: pointer;">
+            <input id="s4ShowPatches" type="checkbox" checked style="accent-color: var(--primary);" />
+            Show 8×4 patches inside each warp
+          </label>
+        </div>
+      </div>
+
+      <p class="lead">
+        Tiling the whole <b>32 × 64</b> grid with our winning <b>16 × 16</b> squares gives
+        <b>2 warp tiles tall</b> (<code>32 ÷ 16 = 2</code>) by <b>4 warp tiles wide</b> (<code>64 ÷ 16 = 4</code>) = <b>8 warps</b>.
+        Hover or click any warp tile — or press Tour to watch each warp light up for 1 second.
+      </p>
+
+      <div class="canvas-wrap">
+        <canvas id="canvasStep4" width="840" height="410" style="cursor: pointer;"></canvas>
+      </div>
+
+      <div class="panel-box row-between" style="font-size: 13px;">
+        <b id="s4WarpTitle">Warp 0 (16 × 16 square)</b>
+        <span id="s4WarpBounds" style="color: var(--muted-foreground);">Rows 0–15 (16 from A) · Cols 0–15 (16 from B) · 32 fetches total</span>
+      </div>
+    </section>
+
+    <!-- ========================================================== -->
+    <!-- STEP 5: PART (c) — 3-STEP ZOOM FOR ELEMENT (21, 37)        -->
+    <!-- ========================================================== -->
+    <section id="step-4" class="card step-panel hidden">
+      <div class="row-between">
+        <div>
+          <div class="kicker">Step 5 of 5 — Part (c)</div>
+          <h2 class="section-title">Zooming in to find element <span id="s5TitleCoord" style="color: var(--chart-1);">(21, 37)</span></h2>
+        </div>
+        <div class="btn-group">
+          <button id="s5PlayZoom" class="btn btn-primary">▶ Play 3-Step Zoom (1s / stage)</button>
+          <button id="s5ResetBtn" class="btn btn-soft">Reset to (21, 37)</button>
+        </div>
+      </div>
+
+      <div class="narration">
+        <span class="narration-dot"></span>
+        <span id="s5Narration">Press “Play 3-Step Zoom” to step from Whole Grid → Warp 6 → Lane 9 → acc[1][1] with a 1-second pause at each level.</span>
+      </div>
+
+      <div class="control-bar">
+        <span style="color: var(--muted-foreground); font-weight: 600;">Try any cell:</span>
+        <label style="display: inline-flex; align-items: center; gap: 6px;">
+          <span style="color: var(--muted-foreground);">Row (0–31):</span>
+          <input id="s5RowInput" type="number" min="0" max="31" value="21" />
+        </label>
+        <label style="display: inline-flex; align-items: center; gap: 6px;">
+          <span style="color: var(--muted-foreground);">Col (0–63):</span>
+          <input id="s5ColInput" type="number" min="0" max="63" value="37" />
+        </label>
+        <div class="btn-group" style="margin-left: auto;">
+          <button data-zoom="0" class="zoom-stage-btn btn btn-soft">1. Warp</button>
+          <button data-zoom="1" class="zoom-stage-btn btn btn-soft">2. Lane</button>
+          <button data-zoom="2" class="zoom-stage-btn btn btn-primary">3. acc[i][j]</button>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <!-- Zoom 1 -->
+        <div id="zoomCard0" class="zoom-card">
+          <div class="row-between">
+            <b style="font-size: 13px;">Zoom 1: Which Warp?</b>
+            <span id="z1Badge" class="badge-pill">Warp 6</span>
+          </div>
+          <canvas id="canvasZoom1" width="300" height="216" style="max-width: 100%; display: block; margin: 0 auto;"></canvas>
+          <div id="z1Math" class="zoom-math"></div>
+        </div>
+
+        <!-- Zoom 2 -->
+        <div id="zoomCard1" class="zoom-card">
+          <div class="row-between">
+            <b style="font-size: 13px;">Zoom 2: Which Lane?</b>
+            <span id="z2Badge" class="badge-pill">Lane 9</span>
+          </div>
+          <canvas id="canvasZoom2" width="300" height="216" style="max-width: 100%; display: block; margin: 0 auto;"></canvas>
+          <div id="z2Math" class="zoom-math"></div>
+        </div>
+
+        <!-- Zoom 3 -->
+        <div id="zoomCard2" class="zoom-card active">
+          <div class="row-between">
+            <b style="font-size: 13px;">Zoom 3: Which acc[i][j]?</b>
+            <span id="z3Badge" class="badge-pill">acc[1][1]</span>
+          </div>
+          <canvas id="canvasZoom3" width="300" height="216" style="max-width: 100%; display: block; margin: 0 auto;"></canvas>
+          <div id="z3Math" class="zoom-math"></div>
+        </div>
+      </div>
+
+      <!-- Plain-English "Why these exact numbers?" Q&A for Part (c) -->
+      <div id="s5WhyBox" class="panel-box" style="font-size: 12.5px; line-height: 1.65;"></div>
+
+      <div class="panel-box row-between">
+        <div>
+          <div class="stat-label">Final Address for element <span id="s5SummaryCoord" style="font-family: var(--mono); color: var(--foreground); font-weight: 700;">(21, 37)</span></div>
+          <div id="s5SummaryAnswer" style="font-size: 18px; font-weight: 700; margin-top: 2px;">Warp 6 · Lane 9 · acc[1][1]</div>
+        </div>
+        <div id="s5SanityCheck" style="font-family: var(--mono); font-size: 12px; color: var(--success); background: var(--card); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border);">
+          Check: (16 + 4 + 1, 32 + 4 + 1) = (21, 37) ✓
+        </div>
+      </div>
+    </section>
+
+    <!-- Bottom Prev / Next Bar -->
+    <footer class="footer">
+      <button id="prevStep" class="btn">← Previous Step</button>
+      <span id="stepIndicator" style="font-size: 12px; color: var(--muted-foreground);">Step 1 of 5</span>
+      <button id="nextStep" class="btn btn-primary">Next Step →</button>
+    </footer>
+
+  </div>
+
+  <script>
+    // ---------- Theme & Canvas Helpers ----------
+    function getTheme() {
+      const s = getComputedStyle(document.documentElement);
+      const v = (name, fb) => (s.getPropertyValue(name).trim() || fb);
+      return {
+        bg: v('--background', '#0f172a'),
+        content: v('--content', '#263348'),
+        card: v('--card', '#1e293b'),
+        border: v('--border', '#334155'),
+        fg: v('--foreground', '#f1f5f9'),
+        muted: v('--muted-foreground', '#94a3b8'),
+        primary: v('--primary', '#6366f1'),
+        primaryFg: v('--primary-foreground', '#ffffff'),
+        success: v('--success', '#34d399'),
+        warning: v('--warning', '#fbbf24'),
+        error: v('--error', '#f43f5e'),
+        charts: [
+          v('--chart-1', '#38bdf8'),
+          v('--chart-2', '#34d399'),
+          v('--chart-3', '#fbbf24'),
+          v('--chart-4', '#a78bfa'),
+          v('--chart-5', '#f472b6'),
+          v('--chart-6', '#22d3ee')
+        ]
+      };
+    }
+
+    function withAlpha(color, alpha) {
+      if (!withAlpha._ctx) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 1;
+        withAlpha._ctx = c.getContext('2d');
+      }
+      const ctx = withAlpha._ctx;
+      ctx.clearRect(0, 0, 1, 1);
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const d = ctx.getImageData(0, 0, 1, 1).data;
+      return `rgba(${d[0]}, ${d[1]}, ${d[2]}, ${alpha})`;
+    }
+
+    function setupCanvas(canvas, cssW, cssH) {
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+      canvas.style.width = cssW + 'px';
+      canvas.style.height = cssH + 'px';
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return ctx;
+    }
+
+    // ---------- Shared Constants ----------
+    const STEP_DELAY_MS = 1000; // 1 full second delay between animation steps
+
+    const SHAPES = [
+      { pR: 2,  pC: 16, eR: 4,  eC: 64, label: '2 × 16 patches', elem: '4 × 64',  best: false },
+      { pR: 4,  pC: 8,  eR: 8,  eC: 32, label: '4 × 8 patches',  elem: '8 × 32',  best: false },
+      { pR: 8,  pC: 4,  eR: 16, eC: 16, label: '8 × 4 patches',  elem: '16 × 16', best: true  },
+      { pR: 16, pC: 2,  eR: 32, eC: 8,  label: '16 × 2 patches', elem: '32 × 8',  best: false }
+    ];
+
+    const state = {
+      step: 0,
+      // Step 1: 16-box side-by-side race (trip 0..17, 1s per trip)
+      s1Trip: 8,
+      s1Timer: null,
+      s1Paused: false,
+      // Step 2: 1000ms per worker
+      s2Count: 32,
+      s2Timer: null,
+      s2Paused: false,
+      // Step 3: 1000ms per shape
+      s3Shape: 2,
+      s3Timer: null,
+      // Step 4: 1000ms per warp
+      s4SelectedWarp: 0,
+      s4ShowPatches: true,
+      s4Timer: null,
+      // Step 5: 1000ms per zoom stage
+      s5Row: 21,
+      s5Col: 37,
+      s5ActiveZoom: 2,
+      s5Timer: null
+    };
+
+    function stopTransientTimers() {
+      if (state.s1Timer) { clearInterval(state.s1Timer); state.s1Timer = null; }
+      if (state.s2Timer) { clearInterval(state.s2Timer); state.s2Timer = null; }
+      if (state.s3Timer) { clearInterval(state.s3Timer); state.s3Timer = null; }
+      if (state.s4Timer) { clearInterval(state.s4Timer); state.s4Timer = null; }
+      if (state.s5Timer) { clearInterval(state.s5Timer); state.s5Timer = null; }
+      state.s1Paused = false;
+      state.s2Paused = false;
+      document.getElementById('s1PauseRace').classList.add('hidden');
+      document.getElementById('s1StartRace').textContent = '▶ Start Race (1s / trip)';
+      document.getElementById('s2PauseBtn').classList.add('hidden');
+      document.getElementById('s2Replay').textContent = '▶ Animate Dealing (1s / worker)';
+      document.getElementById('s3AnimateShapes').textContent = '▶ Animate All 4 Shapes (1s each)';
+      document.getElementById('s4AnimateWarps').textContent = '▶ Tour Warps 0 → 7 (1s each)';
+    }
+
+    // ---------- Navigation & Glossary ----------
+    document.getElementById('toggleGlossary').addEventListener('click', () => {
+      document.getElementById('glossaryPanel').classList.toggle('hidden');
+    });
+
+    function setStep(idx) {
+      stopTransientTimers();
+      state.step = Math.max(0, Math.min(4, idx));
+      document.querySelectorAll('.step-panel').forEach((el, i) => {
+        el.classList.toggle('hidden', i !== state.step);
+      });
+      document.querySelectorAll('.step-btn').forEach((btn, i) => {
+        btn.classList.toggle('active', i === state.step);
+      });
+      document.getElementById('prevStep').disabled = state.step === 0;
+      document.getElementById('nextStep').disabled = state.step === 4;
+      document.getElementById('stepIndicator').textContent = `Step ${state.step + 1} of 5`;
+      renderCurrentStep();
+    }
+
+    document.querySelectorAll('.step-btn').forEach(btn => {
+      btn.addEventListener('click', () => setStep(parseInt(btn.dataset.step, 10)));
+    });
+    document.getElementById('prevStep').addEventListener('click', () => setStep(state.step - 1));
+    document.getElementById('nextStep').addEventListener('click', () => setStep(state.step + 1));
+
+    // ---------- STEP 1: TINY 16-BOX SIDE-BY-SIDE RACE (1s PER TRIP) ----------
+    const s1PauseRace = document.getElementById('s1PauseRace');
+    const s1StartRace = document.getElementById('s1StartRace');
+
+    function startS1RaceInterval() {
+      if (state.s1Timer) clearInterval(state.s1Timer);
+      state.s1Timer = setInterval(() => {
+        if (state.s1Trip >= 17) {
+          stopTransientTimers();
+          return;
+        }
+        state.s1Trip++;
+        drawStep1();
+      }, STEP_DELAY_MS);
+    }
+
+    s1StartRace.addEventListener('click', () => {
+      stopTransientTimers();
+      state.s1Trip = 0;
+      state.s1Paused = false;
+      s1PauseRace.classList.remove('hidden');
+      s1PauseRace.textContent = '⏸ Pause';
+      s1StartRace.textContent = '↺ Restart Race (1s / trip)';
+      drawStep1();
+      startS1RaceInterval();
+    });
+
+    s1PauseRace.addEventListener('click', () => {
+      if (!state.s1Paused) {
+        if (state.s1Timer) { clearInterval(state.s1Timer); state.s1Timer = null; }
+        state.s1Paused = true;
+        s1PauseRace.textContent = '▶ Resume';
+      } else {
+        state.s1Paused = false;
+        s1PauseRace.textContent = '⏸ Pause';
+        startS1RaceInterval();
+      }
+    });
+
+    document.getElementById('s1StepTrip').addEventListener('click', () => {
+      stopTransientTimers();
+      state.s1Trip = state.s1Trip >= 17 ? 0 : state.s1Trip + 1;
+      drawStep1();
+    });
+
+    document.getElementById('s1JumpEnd').addEventListener('click', () => {
+      stopTransientTimers();
+      state.s1Trip = 17;
+      drawStep1();
+    });
+
+    function drawStep1() {
+      const t = getTheme();
+      const canvas = document.getElementById('canvasStep1');
+      const W = 840, H = 335;
+      const ctx = setupCanvas(canvas, W, H);
+      ctx.clearRect(0, 0, W, H);
+
+      const trip = state.s1Trip; // 0..17
+
+      // Skinny (1 x 16): Trip 1 fetches L0; Trips 2..17 fetch T0..T15 (filling 1 box per trip)
+      const skinnyL = trip >= 1 ? 1 : 0;
+      const skinnyT = Math.max(0, Math.min(16, trip - 1));
+      const skinnyDone = skinnyT; // boxes filled (0..16)
+      const skinnyFinished = trip >= 17;
+
+      // Square (4 x 4): Trips 1..4 fetch L0..L3; Trips 5..8 fetch T0..T3 (each fills 4 boxes at once!)
+      const sqL = Math.min(4, trip);
+      const sqT = Math.max(0, Math.min(4, trip - 4));
+      const sqDone = sqT * 4; // boxes filled (0, 4, 8, 12, 16)
+      const sqFinished = trip >= 8;
+
+      // Clear 1-sentence narration so user never loses their thought process
+      let nar = '';
+      if (trip === 0) {
+        nar = 'Trip 0: Both teams start empty with 16 boxes to fill. Every shelf trip takes 1 second.';
+      } else if (trip === 1) {
+        nar = 'Trip 1: Both teams fetch their first Left number (L0). No boxes filled yet because neither has a Top number.';
+      } else if (trip <= 4) {
+        nar = `Trip ${trip}: Skinny fetches T${trip - 2} (fills 1 box). Square fetches Left number L${trip - 1} (stocking up its 4 rows).`;
+      } else if (trip === 5) {
+        nar = 'Trip 5: BOOM! Square fetches just ONE Top number (T0) and reuses it across all 4 rows → 4 boxes fill at once! Skinny only fills 1 box.';
+      } else if (trip === 6) {
+        nar = 'Trip 6: Square fetches T1 → 4 MORE boxes fill (8/16)! Square just passed Skinny (5/16)!';
+      } else if (trip === 7) {
+        nar = 'Trip 7: Square fetches T2 → 4 MORE boxes fill (12/16)! Skinny is only at 6/16.';
+      } else if (trip === 8) {
+        nar = 'Trip 8: 🏆 SQUARE FINISHES ALL 16 BOXES in only 8 trips! Skinny is stuck at 7/16 and still needs 9 MORE slow trips!';
+      } else if (trip < 17) {
+        nar = `Trip ${trip}: Square has been DONE since Trip 8! Skinny is still slogging through Top numbers (${skinnyDone}/16 filled)...`;
+      } else {
+        nar = 'Trip 17: Skinny finally finishes — taking 17 trips vs Square’s 8 trips! Same 16 boxes, MORE THAN 2× SLOWER just because of shape!';
+      }
+      document.getElementById('s1Narration').textContent = nar;
+
+      // Center divider
+      ctx.strokeStyle = t.border;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(458, 18);
+      ctx.lineTo(458, H - 18);
+      ctx.stroke();
+
+      // ========================================================
+      // LEFT SIDE: SKINNY LINE (1 x 16 = 16 boxes)
+      // ========================================================
+      ctx.fillStyle = t.fg;
+      ctx.font = '700 15px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Skinny Shape: 1 row × 16 cols', 24, 34);
+
+      ctx.font = '600 12px ui-monospace, monospace';
+      ctx.fillStyle = skinnyFinished ? t.warning : t.muted;
+      ctx.fillText(
+        skinnyFinished
+          ? 'DONE in 17 trips (slow!)'
+          : `Trip ${trip} · ${skinnyDone} / 16 boxes filled`,
+        24, 54
+      );
+
+      const sGX = 76, sGY = 148, sCW = 22, sCH = 34;
+
+      // Skinny Left number L0
+      const sLX = 26, sLY = sGY;
+      ctx.fillStyle = skinnyL ? t.charts[0] : withAlpha(t.muted, 0.16);
+      ctx.fillRect(sLX, sLY, 34, sCH);
+      ctx.strokeStyle = trip === 1 ? '#ffffff' : t.border;
+      ctx.lineWidth = trip === 1 ? 2.2 : 1;
+      ctx.strokeRect(sLX, sLY, 34, sCH);
+      ctx.fillStyle = skinnyL ? '#0f172a' : t.muted;
+      ctx.font = '700 12px ui-monospace, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('L0', sLX + 17, sLY + 21);
+
+      // Label "1 from Left"
+      ctx.fillStyle = t.charts[0];
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.fillText('1 Left', sLX + 17, sLY + sCH + 18);
+
+      // Skinny Top numbers T0..T15
+      ctx.fillStyle = t.charts[1];
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('16 different Top numbers (each used only ONCE!)', sGX, 92);
+
+      for (let c = 0; c < 16; c++) {
+        const x = sGX + c * sCW;
+        const fetched = c < skinnyT;
+        const isJustNow = trip >= 2 && trip <= 17 && c === trip - 2;
+
+        // Top tile
+        ctx.fillStyle = fetched ? t.charts[1] : withAlpha(t.muted, 0.15);
+        ctx.fillRect(x, 104, sCW - 2, 26);
+        if (isJustNow) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x, 104, sCW - 2, 26);
+        }
+        ctx.fillStyle = fetched ? '#0f172a' : t.muted;
+        ctx.font = '700 12px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(String(c), x + (sCW - 2) / 2, 121);
+
+        // Answer box
+        ctx.fillStyle = fetched ? withAlpha(t.warning, isJustNow ? 0.85 : 0.42) : withAlpha(t.card, 0.9);
+        ctx.fillRect(x, sGY, sCW - 2, sCH);
+        ctx.strokeStyle = isJustNow ? '#ffffff' : fetched ? t.warning : t.border;
+        ctx.lineWidth = isJustNow ? 2.2 : 1;
+        ctx.strokeRect(x, sGY, sCW - 2, sCH);
+
+        if (fetched) {
+          ctx.fillStyle = isJustNow ? '#0f172a' : t.fg;
+          ctx.font = '700 12px system-ui, sans-serif';
+          ctx.fillText('✓', x + (sCW - 2) / 2, sGY + 21);
+        }
+      }
+
+      // Skinny summary box below
+      ctx.fillStyle = withAlpha(t.card, 0.9);
+      ctx.fillRect(24, 224, 412, 86);
+      ctx.strokeStyle = t.border;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(24, 224, 412, 86);
+
+      ctx.fillStyle = t.warning;
+      ctx.font = '700 14px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Total slow trips needed: 1 + 16 = 17 trips', 38, 249);
+      ctx.fillStyle = t.muted;
+      ctx.font = '12.5px system-ui, sans-serif';
+      ctx.fillText('Why so slow? Every box asks for a brand-new Top number.', 38, 271);
+      ctx.fillText('Top numbers are NEVER shared between rows!', 38, 291);
+
+      // ========================================================
+      // RIGHT SIDE: SQUARE BOX (4 x 4 = 16 boxes)
+      // ========================================================
+      const rLeft = 480;
+      ctx.fillStyle = t.fg;
+      ctx.font = '700 15px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Square Shape: 4 rows × 4 cols', rLeft, 34);
+
+      ctx.font = '600 12px ui-monospace, monospace';
+      ctx.fillStyle = sqFinished ? t.success : t.muted;
+      ctx.fillText(
+        sqFinished
+          ? '🏆 DONE in 8 trips! (more than 2× faster!)'
+          : `Trip ${trip} · ${sqDone} / 16 boxes filled`,
+        rLeft, 54
+      );
+
+      const qGX = 576, qGY = 112, qCW = 46, qCH = 34;
+
+      // Top numbers T0..T3
+      ctx.fillStyle = t.charts[1];
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Only 4 Top numbers', qGX, 73);
+
+      for (let c = 0; c < 4; c++) {
+        const x = qGX + c * qCW;
+        const fetched = c < sqT;
+        const isJustNow = trip >= 5 && trip <= 8 && c === trip - 5;
+        ctx.fillStyle = fetched ? t.charts[1] : withAlpha(t.muted, 0.16);
+        ctx.fillRect(x, 80, qCW - 6, 24);
+        if (isJustNow) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.2;
+          ctx.strokeRect(x, 80, qCW - 6, 24);
+        }
+        ctx.fillStyle = fetched ? '#0f172a' : t.muted;
+        ctx.font = '700 12px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`T${c}`, x + (qCW - 6) / 2, 96);
+      }
+
+      // Left numbers L0..L3
+      ctx.fillStyle = t.charts[0];
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('4 Left', 540, 102);
+
+      for (let r = 0; r < 4; r++) {
+        const y = qGY + r * qCH;
+        const fetched = r < sqL;
+        const isJustNow = trip >= 1 && trip <= 4 && r === trip - 1;
+        ctx.fillStyle = fetched ? t.charts[0] : withAlpha(t.muted, 0.16);
+        ctx.fillRect(520, y, 40, qCH - 5);
+        if (isJustNow) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.2;
+          ctx.strokeRect(520, y, 40, qCH - 5);
+        }
+        ctx.fillStyle = fetched ? '#0f172a' : t.muted;
+        ctx.font = '700 12px ui-monospace, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(`L${r}`, 540, y + 19);
+      }
+
+      // 4 x 4 Answer Boxes
+      for (let r = 0; r < 4; r++) {
+        for (let c = 0; c < 4; c++) {
+          const x = qGX + c * qCW;
+          const y = qGY + r * qCH;
+          const filled = c < sqT;
+          const isJustNow = trip >= 5 && trip <= 8 && c === trip - 5;
+
+          ctx.fillStyle = filled
+            ? withAlpha(t.success, isJustNow ? 0.85 : 0.42)
+            : withAlpha(t.card, 0.9);
+          ctx.fillRect(x, y, qCW - 6, qCH - 5);
+          ctx.strokeStyle = isJustNow ? '#ffffff' : filled ? t.success : t.border;
+          ctx.lineWidth = isJustNow ? 2.2 : 1;
+          ctx.strokeRect(x, y, qCW - 6, qCH - 5);
+
+          if (filled) {
+            ctx.fillStyle = isJustNow ? '#0f172a' : t.fg;
+            ctx.font = '700 12px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(`✓`, x + (qCW - 6) / 2, y + 19);
+          }
+        }
+      }
+
+      // Reuse callout badge beside the square when a full column fills!
+      if (trip >= 5 && trip <= 8) {
+        ctx.fillStyle = t.success;
+        ctx.font = '700 12px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('1 fetch →', 766, 168);
+        ctx.fillText('4 boxes!', 766, 186);
+      }
+
+      // Square summary box below
+      ctx.fillStyle = withAlpha(t.card, 0.9);
+      ctx.fillRect(rLeft, 256, 344, 62);
+      ctx.strokeStyle = sqFinished ? t.success : t.border;
+      ctx.lineWidth = sqFinished ? 1.8 : 1;
+      ctx.strokeRect(rLeft, 256, 344, 62);
+
+      ctx.fillStyle = t.success;
+      ctx.font = '700 14px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('Total slow trips needed: 4 + 4 = 8 trips', rLeft + 14, 280);
+      ctx.fillStyle = t.muted;
+      ctx.font = '12.5px system-ui, sans-serif';
+      ctx.fillText('Every Left AND Top number is reused 4 times!', rLeft + 14, 302);
+    }
+
+    // ---------- STEP 2: PART (a) LEFT-TO-RIGHT DEALING (1s DELAY) ----------
+    const s2Slider = document.getElementById('s2Slider');
+    const s2PauseBtn = document.getElementById('s2PauseBtn');
+
+    function stopS2Anim() {
+      if (state.s2Timer) { clearInterval(state.s2Timer); state.s2Timer = null; }
+      state.s2Paused = false;
+      s2PauseBtn.classList.add('hidden');
+      document.getElementById('s2Replay').textContent = '▶ Animate Dealing (1s / worker)';
+    }
+
+    function startS2Interval() {
+      if (state.s2Timer) clearInterval(state.s2Timer);
+      state.s2Timer = setInterval(() => {
+        if (state.s2Count >= 32) {
+          stopS2Anim();
+          return;
+        }
+        state.s2Count++;
+        s2Slider.value = state.s2Count;
+        drawStep2();
+      }, STEP_DELAY_MS);
+    }
+
+    s2Slider.addEventListener('input', () => {
+      stopS2Anim();
+      state.s2Count = parseInt(s2Slider.value, 10);
+      drawStep2();
+    });
+
+    document.getElementById('s2StepOne').addEventListener('click', () => {
+      stopS2Anim();
+      state.s2Count = state.s2Count >= 32 ? 1 : state.s2Count + 1;
+      s2Slider.value = state.s2Count;
+      drawStep2();
+    });
+
+    document.getElementById('s2ShowAll').addEventListener('click', () => {
+      stopS2Anim();
+      state.s2Count = 32;
+      s2Slider.value = 32;
+      drawStep2();
+    });
+
+    document.getElementById('s2Replay').addEventListener('click', () => {
+      stopS2Anim();
+      state.s2Count = 1;
+      s2Slider.value = 1;
+      state.s2Paused = false;
+      s2PauseBtn.classList.remove('hidden');
+      s2PauseBtn.textContent = '⏸ Pause';
+      document.getElementById('s2Replay').textContent = '↺ Restart (1s / worker)';
+      drawStep2();
+      startS2Interval();
+    });
+
+    s2PauseBtn.addEventListener('click', () => {
+      if (!state.s2Paused) {
+        if (state.s2Timer) { clearInterval(state.s2Timer); state.s2Timer = null; }
+        state.s2Paused = true;
+        s2PauseBtn.textContent = '▶ Resume';
+      } else {
+        state.s2Paused = false;
+        s2PauseBtn.textContent = '⏸ Pause';
+        startS2Interval();
+      }
+    });
+
+    function drawStep2() {
+      const t = getTheme();
+      const canvas = document.getElementById('canvasStep2');
+      const W = 840, H = 400;
+      const ctx = setupCanvas(canvas, W, H);
+      ctx.clearRect(0, 0, W, H);
+
+      const count = state.s2Count;
+      const lastWorker = count - 1;
+      const lastPR = Math.floor(lastWorker / 16);
+      const lastPC = lastWorker % 16;
+      const rowsUsed = count <= 16 ? 2 : 4;
+      const colsUsed = count <= 16 ? count * 4 : 64;
+
+      document.getElementById('s2CountLabel').textContent = `${count} / 32 (lanes 0–${lastWorker})`;
+      document.getElementById('s2RegionText').textContent = count === 32 ? 'Top 4 × 64 strip' : `${rowsUsed} × ${colsUsed} (worker ${lastWorker})`;
+      document.getElementById('s2AText').textContent = `${rowsUsed} values`;
+      document.getElementById('s2BText').textContent = `${colsUsed} values`;
+      document.getElementById('s2TotalSub').innerHTML = `Total per step: <b>${rowsUsed} + ${colsUsed} = ${rowsUsed + colsUsed} values</b>`;
+
+      // Plain-English live narration for each worker
+      let msg = '';
+      if (count === 1) {
+        msg = `Worker 0 claims patch (row 0, col 0) → covers rows 0–1 (2 from A) and cols 0–3 (4 from B).`;
+      } else if (count < 16) {
+        msg = `Worker ${lastWorker} claims patch (row 0, col ${lastPC}) → still moving right! B's strip grows to ${colsUsed} values.`;
+      } else if (count === 16) {
+        msg = `Worker 15 finishes the ENTIRE first row of patches! Now Warp 0 already needs all 64 columns from B.`;
+      } else if (count === 17) {
+        msg = `First row is full! Worker 16 wraps down to row 1, col 0 → A's strip doubles from 2 to 4 rows!`;
+      } else if (count < 32) {
+        msg = `Worker ${lastWorker} claims patch (row 1, col ${lastPC}) → filling in the 2nd row of patches (rows 2–3).`;
+      } else {
+        msg = `All 32 workers of Warp 0 dealt! Together they own the top 4 × 64 strip → 4 from A + 64 from B = 68 values per step!`;
+      }
+      document.getElementById('s2Narration').textContent = msg;
+
+      const cell = 8;
+      const gridX = 210, gridY = 95;
+      const gridW = 64 * cell;
+      const gridH = 32 * cell;
+      const aX = 130, aW = 24;
+      const bY = 38, bH = 24;
+
+      // A strip
+      for (let r = 0; r < 32; r++) {
+        ctx.fillStyle = r < rowsUsed ? withAlpha(t.charts[0], 0.85) : withAlpha(t.muted, 0.14);
+        ctx.fillRect(aX, gridY + r * cell, aW, cell - 1);
+      }
+      ctx.strokeStyle = t.border;
+      ctx.strokeRect(aX, gridY, aW, gridH);
+      ctx.fillStyle = t.charts[0];
+      ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`A: ${rowsUsed} rows`, aX - 8, gridY + (rowsUsed * cell) / 2 + 4);
+
+      // B strip
+      for (let c = 0; c < 64; c++) {
+        ctx.fillStyle = c < colsUsed ? withAlpha(t.charts[1], 0.85) : withAlpha(t.muted, 0.14);
+        ctx.fillRect(gridX + c * cell, bY, cell - 1, bH);
+      }
+      ctx.strokeStyle = t.border;
+      ctx.strokeRect(gridX, bY, gridW, bH);
+      ctx.fillStyle = t.charts[1];
+      ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`B: ${colsUsed} cols`, gridX, bY - 8);
+
+      // Output grid background
+      ctx.fillStyle = withAlpha(t.card, 0.95);
+      ctx.fillRect(gridX, gridY, gridW, gridH);
+
+      const pW = 4 * cell;
+      const pH = 2 * cell;
+
+      for (let pr = 0; pr < 16; pr++) {
+        for (let pc = 0; pc < 16; pc++) {
+          const idx = pr * 16 + pc;
+          const x = gridX + pc * pW;
+          const y = gridY + pr * pH;
+
+          if (idx < count) {
+            const isNewest = idx === lastWorker;
+            ctx.fillStyle = isNewest
+              ? t.primary
+              : withAlpha(t.warning, pr === 0 ? 0.30 : 0.48);
+            ctx.fillRect(x + 0.5, y + 0.5, pW - 1, pH - 1);
+
+            ctx.fillStyle = isNewest ? '#ffffff' : t.fg;
+            ctx.font = '600 12px ui-monospace, SFMono-Regular, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(String(idx), x + pW / 2, y + pH - 3);
+          }
+
+          ctx.strokeStyle = withAlpha(t.border, 0.65);
+          ctx.lineWidth = 0.8;
+          ctx.strokeRect(x, y, pW, pH);
+        }
+      }
+
+      // Warp 0 outline
+      ctx.strokeStyle = t.warning;
+      ctx.lineWidth = 2.2;
+      if (count <= 16) {
+        ctx.strokeRect(gridX, gridY, count * pW, pH);
+      } else {
+        ctx.strokeRect(gridX, gridY, 16 * pW, 2 * pH);
+      }
+
+      ctx.strokeStyle = t.fg;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(gridX, gridY, gridW, gridH);
+
+      ctx.fillStyle = t.muted;
+      ctx.font = '12px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Warps 1 through 7 get the remaining 7 horizontal strips below (rows 4–31)', gridX + gridW / 2, gridY + 150);
+
+      ctx.textAlign = 'right';
+      ctx.fillText('row 0', gridX - 6, gridY + 10);
+      ctx.fillText('row 3', gridX - 6, gridY + 4 * cell);
+      ctx.fillText('row 31', gridX - 6, gridY + gridH);
+
+      ctx.textAlign = 'left';
+      ctx.fillText('col 0', gridX, gridY + gridH + 18);
+      ctx.textAlign = 'right';
+      ctx.fillText('col 63', gridX + gridW, gridY + gridH + 18);
+    }
+
+    // ---------- STEP 3: PART (b) COMPARE ALL SHAPES (1s DELAY) ----------
+    function buildShapeTable() {
+      const tbody = document.getElementById('shapeTableBody');
+      tbody.innerHTML = '';
+      SHAPES.forEach((sh, i) => {
+        const tr = document.createElement('tr');
+        tr.dataset.shape = i;
+        const total = sh.eR + sh.eC;
+        tr.innerHTML = `
+          <td>${sh.pR} × ${sh.pC}${sh.best ? '<span class="badge-best">Best</span>' : ''}</td>
+          <td style="font-family: var(--mono);">${sh.elem}</td>
+          <td class="num">${sh.eR}</td>
+          <td class="num">${sh.eC}</td>
+          <td class="num" style="font-weight: 700;">${total}</td>
+        `;
+        tr.addEventListener('click', () => {
+          stopTransientTimers();
+          state.s3Shape = i;
+          updateStep3();
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    document.querySelectorAll('.shape-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        stopTransientTimers();
+        state.s3Shape = parseInt(btn.dataset.shape, 10);
+        updateStep3();
+      });
+    });
+
+    document.getElementById('s3AnimateShapes').addEventListener('click', () => {
+      if (state.s3Timer) {
+        stopTransientTimers();
+        return;
+      }
+      const sequence = [0, 1, 2, 3, 2]; // visit all 4, then land on Best (2)
+      let pos = 0;
+      state.s3Shape = sequence[pos];
+      updateStep3();
+      document.getElementById('s3AnimateShapes').textContent = '⏹ Stop Animation';
+      state.s3Timer = setInterval(() => {
+        pos++;
+        if (pos >= sequence.length) {
+          stopTransientTimers();
+          return;
+        }
+        state.s3Shape = sequence[pos];
+        updateStep3();
+      }, STEP_DELAY_MS);
+    });
+
+    function updateStep3() {
+      const sh = SHAPES[state.s3Shape];
+      const total = sh.eR + sh.eC;
+      document.querySelectorAll('.shape-btn').forEach((btn, i) => {
+        btn.className = i === state.s3Shape ? 'shape-btn btn btn-primary' : 'shape-btn btn btn-soft';
+      });
+      document.querySelectorAll('#shapeTableBody tr').forEach((tr, i) => {
+        tr.classList.toggle('active-row', i === state.s3Shape);
+      });
+      document.getElementById('s3Narration').textContent = sh.best
+        ? `★ WINNER: ${sh.label} = ${sh.elem} square! Needs only ${sh.eR} from A + ${sh.eC} from B = ${total} values per step!`
+        : `${sh.label} = ${sh.elem} elements → needs ${sh.eR} from A + ${sh.eC} from B = ${total} values per step (${total - 32} extra fetches compared to 16×16).`;
+      drawStep3();
+    }
+
+    function drawStep3() {
+      const t = getTheme();
+      const canvas = document.getElementById('canvasStep3');
+      const W = 540, H = 360;
+      const ctx = setupCanvas(canvas, W, H);
+      ctx.clearRect(0, 0, W, H);
+
+      const sh = SHAPES[state.s3Shape];
+      const cell = 6;
+      const gridX = 122, gridY = 82;
+      const gridW = 64 * cell;
+      const gridH = 32 * cell;
+      const aX = 76, aW = 20;
+      const bY = 34, bH = 20;
+
+      // A strip
+      for (let r = 0; r < 32; r++) {
+        ctx.fillStyle = r < sh.eR ? withAlpha(t.charts[0], 0.85) : withAlpha(t.muted, 0.14);
+        ctx.fillRect(aX, gridY + r * cell, aW, cell - 1);
+      }
+      ctx.strokeStyle = t.border;
+      ctx.strokeRect(aX, gridY, aW, gridH);
+      ctx.fillStyle = t.charts[0];
+      ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`A: ${sh.eR}`, aX - 8, gridY + (sh.eR * cell) / 2 + 4);
+
+      // B strip
+      for (let c = 0; c < 64; c++) {
+        ctx.fillStyle = c < sh.eC ? withAlpha(t.charts[1], 0.85) : withAlpha(t.muted, 0.14);
+        ctx.fillRect(gridX + c * cell, bY, cell - 1, bH);
+      }
+      ctx.strokeStyle = t.border;
+      ctx.strokeRect(gridX, bY, gridW, bH);
+      ctx.fillStyle = t.charts[1];
+      ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`B: ${sh.eC} values`, gridX, bY - 8);
+
+      ctx.fillStyle = withAlpha(t.card, 0.95);
+      ctx.fillRect(gridX, gridY, gridW, gridH);
+
+      const pW = 4 * cell, pH = 2 * cell;
+      ctx.strokeStyle = withAlpha(t.border, 0.55);
+      ctx.lineWidth = 0.7;
+      for (let pr = 0; pr <= 16; pr++) {
+        ctx.beginPath(); ctx.moveTo(gridX, gridY + pr * pH); ctx.lineTo(gridX + gridW, gridY + pr * pH); ctx.stroke();
+      }
+      for (let pc = 0; pc <= 16; pc++) {
+        ctx.beginPath(); ctx.moveTo(gridX + pc * pW, gridY); ctx.lineTo(gridX + pc * pW, gridY + gridH); ctx.stroke();
+      }
+
+      const col = sh.best ? t.success : t.primary;
+      const rW = sh.eC * cell;
+      const rH = sh.eR * cell;
+      ctx.fillStyle = withAlpha(col, 0.28);
+      ctx.fillRect(gridX, gridY, rW, rH);
+
+      ctx.strokeStyle = withAlpha(col, 0.55);
+      ctx.lineWidth = 1;
+      for (let pr = 0; pr < sh.pR; pr++) {
+        for (let pc = 0; pc < sh.pC; pc++) {
+          ctx.strokeRect(gridX + pc * pW, gridY + pr * pH, pW, pH);
+        }
+      }
+
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(gridX, gridY, rW, rH);
+
+      ctx.strokeStyle = t.fg;
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(gridX, gridY, gridW, gridH);
+
+      // Total bar comparison
+      const barY = gridY + gridH + 30;
+      ctx.fillStyle = t.muted;
+      ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`Total values fetched per step: ${sh.eR} (A) + ${sh.eC} (B) = ${sh.eR + sh.eC}`, gridX, barY);
+
+      const maxTotal = 68;
+      const barMaxW = gridW;
+      const aBarW = (sh.eR / maxTotal) * barMaxW;
+      const bBarW = (sh.eC / maxTotal) * barMaxW;
+
+      ctx.fillStyle = withAlpha(t.muted, 0.16);
+      ctx.fillRect(gridX, barY + 10, barMaxW, 18);
+      ctx.fillStyle = t.charts[0];
+      ctx.fillRect(gridX, barY + 10, aBarW, 18);
+      ctx.fillStyle = t.charts[1];
+      ctx.fillRect(gridX + aBarW, barY + 10, bBarW, 18);
+
+      const optX = gridX + (32 / maxTotal) * barMaxW;
+      ctx.strokeStyle = t.success;
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(optX, barY + 6); ctx.lineTo(optX, barY + 32); ctx.stroke();
+
+      ctx.fillStyle = t.success;
+      ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+      ctx.fillText('Best possible: 32', optX + 6, barY + 42);
+    }
+
+    // ---------- STEP 4: ALL 8 WARP TILES (1s TOUR) ----------
+    document.getElementById('s4ShowPatches').addEventListener('change', (e) => {
+      state.s4ShowPatches = e.target.checked;
+      drawStep4();
+    });
+
+    document.getElementById('s4AnimateWarps').addEventListener('click', () => {
+      if (state.s4Timer) {
+        stopTransientTimers();
+        return;
+      }
+      state.s4SelectedWarp = 0;
+      drawStep4();
+      document.getElementById('s4AnimateWarps').textContent = '⏹ Stop Tour';
+      state.s4Timer = setInterval(() => {
+        if (state.s4SelectedWarp >= 7) {
+          stopTransientTimers();
+          return;
+        }
+        state.s4SelectedWarp++;
+        drawStep4();
+      }, STEP_DELAY_MS);
+    });
+
+    const canvasStep4 = document.getElementById('canvasStep4');
+    function handleStep4Pointer(evt) {
+      const rect = canvasStep4.getBoundingClientRect();
+      const x = (evt.clientX - rect.left) * (840 / rect.width);
+      const y = (evt.clientY - rect.top) * (410 / rect.height);
+      const gridX = 210, gridY = 92, cell = 8;
+      const c = Math.floor((x - gridX) / cell);
+      const r = Math.floor((y - gridY) / cell);
+      if (r >= 0 && r < 32 && c >= 0 && c < 64) {
+        const w = Math.floor(r / 16) * 4 + Math.floor(c / 16);
+        if (w !== state.s4SelectedWarp) {
+          if (evt.type === 'click') stopTransientTimers();
+          state.s4SelectedWarp = w;
+          drawStep4();
+        }
+      }
+    }
+    canvasStep4.addEventListener('mousemove', handleStep4Pointer);
+    canvasStep4.addEventListener('click', handleStep4Pointer);
+
+    function drawStep4() {
+      const t = getTheme();
+      const W = 840, H = 410;
+      const ctx = setupCanvas(canvasStep4, W, H);
+      ctx.clearRect(0, 0, W, H);
+
+      const cell = 8;
+      const gridX = 210, gridY = 92;
+      const gridW = 64 * cell;
+      const gridH = 32 * cell;
+      const aX = 130, aW = 24;
+      const bY = 38, bH = 24;
+
+      const selW = state.s4SelectedWarp;
+      const selWR = Math.floor(selW / 4);
+      const selWC = selW % 4;
+      const rStart = selWR * 16, rEnd = rStart + 15;
+      const cStart = selWC * 16, cEnd = cStart + 15;
+
+      document.getElementById('s4WarpTitle').textContent = `Warp ${selW} (16 × 16 square)`;
+      document.getElementById('s4WarpBounds').textContent =
+        `Rows ${rStart}–${rEnd} (16 from A) · Cols ${cStart}–${cEnd} (16 from B) · 32 fetches total`;
+
+      // A strip
+      for (let r = 0; r < 32; r++) {
+        const active = r >= rStart && r <= rEnd;
+        ctx.fillStyle = active ? withAlpha(t.charts[0], 0.85) : withAlpha(t.muted, 0.14);
+        ctx.fillRect(aX, gridY + r * cell, aW, cell - 1);
+      }
+      ctx.strokeStyle = t.border;
+      ctx.strokeRect(aX, gridY, aW, gridH);
+      ctx.fillStyle = t.charts[0];
+      ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillText(`A: rows ${rStart}–${rEnd}`, aX - 8, gridY + (rStart + 8) * cell + 4);
+
+      // B strip
+      for (let c = 0; c < 64; c++) {
+        const active = c >= cStart && c <= cEnd;
+        ctx.fillStyle = active ? withAlpha(t.charts[1], 0.85) : withAlpha(t.muted, 0.14);
+        ctx.fillRect(gridX + c * cell, bY, cell - 1, bH);
+      }
+      ctx.strokeStyle = t.border;
+      ctx.strokeRect(gridX, bY, gridW, bH);
+      ctx.fillStyle = t.charts[1];
+      ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(`B: cols ${cStart}–${cEnd}`, gridX + (cStart + 8) * cell, bY - 8);
+
+      const wSize = 16 * cell;
+      const palette = [
+        t.charts[0], t.charts[1], t.charts[2], t.charts[3],
+        t.charts[4], t.charts[5], t.primary, t.success
+      ];
+
+      for (let wr = 0; wr < 2; wr++) {
+        for (let wc = 0; wc < 4; wc++) {
+          const id = wr * 4 + wc;
+          const x = gridX + wc * wSize;
+          const y = gridY + wr * wSize;
+          const isSel = id === selW;
+
+          ctx.fillStyle = withAlpha(palette[id], isSel ? 0.36 : 0.14);
+          ctx.fillRect(x, y, wSize, wSize);
+
+          if (state.s4ShowPatches) {
+            ctx.strokeStyle = withAlpha(palette[id], isSel ? 0.55 : 0.25);
+            ctx.lineWidth = 0.8;
+            for (let pr = 0; pr < 8; pr++) {
+              for (let pc = 0; pc < 4; pc++) {
+                ctx.strokeRect(x + pc * 4 * cell, y + pr * 2 * cell, 4 * cell, 2 * cell);
+              }
+            }
+          }
+
+          ctx.strokeStyle = isSel ? palette[id] : t.border;
+          ctx.lineWidth = isSel ? 3 : 1.5;
+          ctx.strokeRect(x, y, wSize, wSize);
+
+          const pillW = 74, pillH = 26;
+          ctx.fillStyle = isSel ? palette[id] : withAlpha(t.card, 0.9);
+          ctx.fillRect(x + (wSize - pillW) / 2, y + (wSize - pillH) / 2 - 8, pillW, pillH);
+
+          ctx.fillStyle = isSel ? '#0f172a' : t.fg;
+          ctx.font = '700 13px system-ui, -apple-system, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillText(`Warp ${id}`, x + wSize / 2, y + wSize / 2 + 1);
+
+          ctx.fillStyle = t.muted;
+          ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
+          ctx.fillText('16×16', x + wSize / 2, y + wSize / 2 + 24);
+        }
+      }
+
+      ctx.fillStyle = t.muted;
+      ctx.font = '12px ui-monospace, SFMono-Regular, monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText('0', gridX - 6, gridY + 12);
+      ctx.fillText('16', gridX - 6, gridY + wSize + 4);
+      ctx.fillText('31', gridX - 6, gridY + gridH);
+
+      ctx.textAlign = 'center';
+      [0, 16, 32, 48, 64].forEach(c => {
+        ctx.fillText(String(c), gridX + c * cell, gridY + gridH + 18);
+      });
+      ctx.font = '12px system-ui, -apple-system, sans-serif';
+      ctx.fillText('Columns (0 to 63) — 4 warp tiles across × 2 warp tiles down = 8 warps', gridX + gridW / 2, gridY + gridH + 38);
+    }
+
+    // ---------- STEP 5: PART (c) 3-STAGE ZOOM (1s DELAY) ----------
+    const s5RowInput = document.getElementById('s5RowInput');
+    const s5ColInput = document.getElementById('s5ColInput');
+
+    function syncStep5Inputs() {
+      stopTransientTimers();
+      let r = parseInt(s5RowInput.value, 10);
+      let c = parseInt(s5ColInput.value, 10);
+      if (isNaN(r)) r = 0;
+      if (isNaN(c)) c = 0;
+      state.s5Row = Math.max(0, Math.min(31, r));
+      state.s5Col = Math.max(0, Math.min(63, c));
+      drawStep5();
+    }
+    s5RowInput.addEventListener('input', syncStep5Inputs);
+    s5ColInput.addEventListener('input', syncStep5Inputs);
+
+    document.getElementById('s5ResetBtn').addEventListener('click', () => {
+      stopTransientTimers();
+      state.s5Row = 21;
+      state.s5Col = 37;
+      s5RowInput.value = 21;
+      s5ColInput.value = 37;
+      state.s5ActiveZoom = 2;
+      drawStep5();
+    });
+
+    document.querySelectorAll('.zoom-stage-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        stopTransientTimers();
+        state.s5ActiveZoom = parseInt(btn.dataset.zoom, 10);
+        drawStep5();
+      });
+    });
+
+    document.getElementById('s5PlayZoom').addEventListener('click', () => {
+      stopTransientTimers();
+      state.s5ActiveZoom = 0;
+      drawStep5();
+      state.s5Timer = setInterval(() => {
+        if (state.s5ActiveZoom >= 2) {
+          stopTransientTimers();
+          return;
+        }
+        state.s5ActiveZoom++;
+        drawStep5();
+      }, STEP_DELAY_MS);
+    });
+
+    function drawStep5() {
+      const t = getTheme();
+      const r = state.s5Row;
+      const c = state.s5Col;
+
+      const warpR = Math.floor(r / 16);
+      const warpC = Math.floor(c / 16);
+      const warpId = warpR * 4 + warpC;
+
+      const localR = r % 16;
+      const localC = c % 16;
+
+      const patchR = Math.floor(localR / 2);
+      const patchC = Math.floor(localC / 4);
+      const laneId = patchR * 4 + patchC;
+
+      const accI = localR % 2;
+      const accJ = localC % 4;
+
+      document.getElementById('s5TitleCoord').textContent = `(${r}, ${c})`;
+      document.getElementById('s5SummaryCoord').textContent = `(${r}, ${c})`;
+      document.getElementById('s5SummaryAnswer').textContent = `Warp ${warpId} · Lane ${laneId} · acc[${accI}][${accJ}]`;
+      document.getElementById('s5SanityCheck').textContent =
+        `Check: (${warpR * 16} + ${patchR * 2} + ${accI}, ${warpC * 16} + ${patchC * 4} + ${accJ}) = (${r}, ${c}) ✓`;
+
+      document.getElementById('z1Badge').textContent = `Warp ${warpId}`;
+      document.getElementById('z2Badge').textContent = `Lane ${laneId}`;
+      document.getElementById('z3Badge').textContent = `acc[${accI}][${accJ}]`;
+
+      const narr = [
+        `Zoom 1 of 3: Element (${r}, ${c}) falls in warp row ${warpR}, warp col ${warpC} → Warp ${warpId} (local spot (${localR}, ${localC})).`,
+        `Zoom 2 of 3: Inside Warp ${warpId}, local (${localR}, ${localC}) lands in patch (${patchR}, ${patchC}) → Lane ${laneId}.`,
+        `Zoom 3 of 3: Inside Lane ${laneId}’s 2×4 patch, remainders (${accI}, ${accJ}) pinpoint acc[${accI}][${accJ}]!`
+      ];
+      document.getElementById('s5Narration').textContent = narr[state.s5ActiveZoom];
+
+      const warpStartR = warpR * 16;
+      const warpStartC = warpC * 16;
+      const patchStartLocalR = patchR * 2;
+      const patchStartLocalC = patchC * 4;
+      const patchStartGlobalR = warpStartR + patchStartLocalR;
+      const patchStartGlobalC = warpStartC + patchStartLocalC;
+
+      document.getElementById('z1Math').innerHTML =
+        `Each warp is 16×16 (4 across).<br>` +
+        `Row: <b>${r} ÷ 16 = ${warpR}</b> → starts at row <b>${warpStartR}</b><br>` +
+        `Col: <b>${c} ÷ 16 = ${warpC}</b> → starts at col <b>${warpStartC}</b><br>` +
+        `Warp = <code>${warpR} × 4 + ${warpC}</code> = <b>Warp ${warpId}</b><br>` +
+        `Local spot = <code>(${r}−${warpStartR}, ${c}−${warpStartC})</code> = <b>(${localR}, ${localC})</b>`;
+
+      document.getElementById('z2Math').innerHTML =
+        `Inside Warp ${warpId}, count from its corner <b>(${warpStartR}, ${warpStartC})</b> → local <b>(${localR}, ${localC})</b>.<br>` +
+        `Rows chopped by 2: <b>${localR} ÷ 2 = patch row ${patchR}</b> (rows ${patchStartLocalR}–${patchStartLocalR + 1})<br>` +
+        `Cols chopped by 4: <b>${localC} ÷ 4 = patch col ${patchC}</b> (cols ${patchStartLocalC}–${patchStartLocalC + 3})<br>` +
+        `Lane = <code>${patchR} × 4 + ${patchC}</code> = <b>Lane ${laneId}</b>`;
+
+      document.getElementById('z3Math').innerHTML =
+        `Lane ${laneId} owns local rows <b>${patchStartLocalR}–${patchStartLocalR + 1}</b> &amp; cols <b>${patchStartLocalC}–${patchStartLocalC + 3}</b>.<br>` +
+        `Row inside patch: <code>i = ${localR} − ${patchStartLocalR} = <b>${accI}</b></code> (same as <code>${localR} % 2</code>)<br>` +
+        `Col inside patch: <code>j = ${localC} − ${patchStartLocalC} = <b>${accJ}</b></code> (same as <code>${localC} % 4</code>)<br>` +
+        `Exact slot: <b>acc[${accI}][${accJ}]</b> = global <b>(${r}, ${c})</b>!`;
+
+      document.getElementById('s5WhyBox').innerHTML =
+        `<div class="kicker" style="color: var(--chart-1); margin-bottom: 6px;">Why these exact index numbers?</div>` +
+        `<b>1. Why is the local spot (${localR}, ${localC}) inside Warp ${warpId}?</b> ` +
+        `Warp ${warpId}’s top-left corner sits at global <b>(${warpStartR}, ${warpStartC})</b> (rows ${warpStartR}–${warpStartR + 15}, cols ${warpStartC}–${warpStartC + 15}). ` +
+        `Resetting that corner to <code>(0, 0)</code> means subtracting the corner: <code>${r} − ${warpStartR} = ${localR}</code> steps down and <code>${c} − ${warpStartC} = ${localC}</code> steps right.<br>` +
+        `<b>2. Why is it Lane ${laneId} in Zoom 2?</b> ` +
+        `Each lane’s patch is 2 rows tall × 4 cols wide, numbered 4 per row across. Patch rows 0…${patchR - 1 >= 0 ? patchR - 1 : 0} ${patchR === 0 ? 'skip 0 lanes' : `use ${patchR * 4} lanes (0–${patchR * 4 - 1})`}, so patch row ${patchR} starts at lane <b>${patchR * 4}</b>; moving ${patchC} patch(es) right lands on <b>${patchR * 4} + ${patchC} = Lane ${laneId}</b>.<br>` +
+        `<b>3. Why is it acc[${accI}][${accJ}] in Zoom 3?</b> ` +
+        `Lane ${laneId} starts at local <b>(${patchStartLocalR}, ${patchStartLocalC})</b> = global <b>(${patchStartGlobalR}, ${patchStartGlobalC})</b>. ` +
+        `From there, target (${r}, ${c}) is <b>${accI}</b> row(s) down (<code>i = ${accI}</code>) and <b>${accJ}</b> col(s) right (<code>j = ${accJ}</code>) → <b>acc[${accI}][${accJ}]</b>.`;
+
+      document.querySelectorAll('.zoom-stage-btn').forEach((btn, i) => {
+        btn.className = i === state.s5ActiveZoom ? 'zoom-stage-btn btn btn-primary' : 'zoom-stage-btn btn btn-soft';
+      });
+      [0, 1, 2].forEach(i => {
+        const card = document.getElementById(`zoomCard${i}`);
+        card.classList.toggle('active', i === state.s5ActiveZoom);
+        card.style.opacity = i <= state.s5ActiveZoom ? '1' : '0.35';
+      });
+
+      // Zoom 1 canvas (300 x 216)
+      {
+        const ctx = setupCanvas(document.getElementById('canvasZoom1'), 300, 216);
+        ctx.clearRect(0, 0, 300, 216);
+        const gx = 42, gy = 38, cell = 3.7, wSize = 16 * cell;
+
+        // Column range labels on top
+        ctx.fillStyle = t.muted; ctx.font = '11px ui-monospace, monospace'; ctx.textAlign = 'center';
+        [0, 16, 32, 48].forEach((cs, idx) => {
+          ctx.fillStyle = idx === warpC ? t.charts[1] : t.muted;
+          ctx.fillText(`${cs}–${cs + 15}`, gx + (idx + 0.5) * wSize, gy - 8);
+        });
+        // Row range labels on left
+        ctx.textAlign = 'right';
+        [0, 16].forEach((rs, idx) => {
+          ctx.fillStyle = idx === warpR ? t.charts[0] : t.muted;
+          ctx.fillText(`${rs}–${rs + 15}`, gx - 4, gy + (idx + 0.5) * wSize + 4);
+        });
+
+        for (let wr = 0; wr < 2; wr++) {
+          for (let wc = 0; wc < 4; wc++) {
+            const id = wr * 4 + wc;
+            const x = gx + wc * wSize, y = gy + wr * wSize;
+            const hit = id === warpId;
+            ctx.fillStyle = hit ? withAlpha(t.primary, 0.38) : withAlpha(t.card, 0.9);
+            ctx.fillRect(x, y, wSize, wSize);
+            ctx.strokeStyle = hit ? t.primary : t.border;
+            ctx.lineWidth = hit ? 2.4 : 1;
+            ctx.strokeRect(x, y, wSize, wSize);
+            ctx.fillStyle = hit ? '#ffffff' : t.muted;
+            ctx.font = hit ? '700 12px system-ui, sans-serif' : '12px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(`W${id}`, x + wSize / 2, y + wSize / 2 + 4);
+          }
+        }
+        const px = gx + (c + 0.5) * cell, py = gy + (r + 0.5) * cell;
+        ctx.strokeStyle = t.error; ctx.lineWidth = 1.2; ctx.setLineDash([3, 2]);
+        ctx.beginPath(); ctx.moveTo(gx, py); ctx.lineTo(gx + 64 * cell, py); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(px, gy); ctx.lineTo(px, gy + 32 * cell); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = t.error;
+        ctx.beginPath(); ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill();
+
+        // Corner label below grid
+        ctx.fillStyle = t.charts[0]; ctx.font = '600 12px ui-monospace, monospace'; ctx.textAlign = 'center';
+        ctx.fillText(`Warp ${warpId} starts at (${warpStartR}, ${warpStartC})`, 150, gy + 2 * wSize + 24);
+        ctx.fillStyle = t.muted; ctx.font = '12px ui-monospace, monospace';
+        ctx.fillText(`(${r}−${warpStartR}, ${c}−${warpStartC}) = local (${localR}, ${localC})`, 150, gy + 2 * wSize + 42);
+      }
+
+      // Zoom 2 canvas (300 x 216) — shows ALL local row & col ranges!
+      {
+        const ctx = setupCanvas(document.getElementById('canvasZoom2'), 300, 216);
+        ctx.clearRect(0, 0, 300, 216);
+        const gx = 54, gy = 34, pW = 58, pH = 21;
+
+        // Top header: local col ranges for each patch col (0-3, 4-7, 8-11, 12-15)
+        ctx.font = '600 11px ui-monospace, monospace'; ctx.textAlign = 'center';
+        ctx.fillStyle = t.muted;
+        ctx.fillText('local cols (width 4 each)', gx + 2 * pW, 12);
+        for (let pc = 0; pc < 4; pc++) {
+          const hitC = pc === patchC;
+          ctx.fillStyle = hitC ? t.charts[1] : t.muted;
+          ctx.font = hitC ? '700 11px ui-monospace, monospace' : '11px ui-monospace, monospace';
+          ctx.fillText(`${pc * 4}–${pc * 4 + 3}`, gx + (pc + 0.5) * pW, gy - 7);
+        }
+
+        // Left header: local row ranges for ALL 8 patch rows (0-1 .. 14-15)
+        ctx.textAlign = 'right';
+        for (let pr = 0; pr < 8; pr++) {
+          const hitR = pr === patchR;
+          ctx.fillStyle = hitR ? t.charts[0] : t.muted;
+          ctx.font = hitR ? '700 11px ui-monospace, monospace' : '11px ui-monospace, monospace';
+          ctx.fillText(`${pr * 2}–${pr * 2 + 1}`, gx - 6, gy + pr * pH + 15);
+        }
+
+        for (let pr = 0; pr < 8; pr++) {
+          for (let pc = 0; pc < 4; pc++) {
+            const lid = pr * 4 + pc;
+            const x = gx + pc * pW, y = gy + pr * pH;
+            const hit = lid === laneId;
+            ctx.fillStyle = hit ? withAlpha(t.primary, 0.48) : (pr === patchR || pc === patchC) ? withAlpha(t.primary, 0.12) : withAlpha(t.card, 0.9);
+            ctx.fillRect(x, y, pW, pH);
+            ctx.strokeStyle = hit ? t.primary : t.border;
+            ctx.lineWidth = hit ? 2.4 : 0.9;
+            ctx.strokeRect(x, y, pW, pH);
+            ctx.fillStyle = hit ? '#ffffff' : t.muted;
+            ctx.font = hit ? '700 12px ui-monospace, monospace' : '12px ui-monospace, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(`L${lid}`, x + pW / 2, y + pH - 5);
+          }
+        }
+        const dotX = gx + (localC + 0.5) * (pW / 4);
+        const dotY = gy + (localR + 0.5) * (pH / 2);
+        ctx.fillStyle = t.error;
+        ctx.beginPath(); ctx.arc(dotX, dotY, 4, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Zoom 3 canvas (300 x 216) — shows i/j, local r/c, AND global r/c!
+      {
+        const ctx = setupCanvas(document.getElementById('canvasZoom3'), 300, 216);
+        ctx.clearRect(0, 0, 300, 216);
+        const gx = 58, gy = 56, cW = 58, cH = 60;
+
+        // Top headers: j=0..3 + local col
+        ctx.textAlign = 'center';
+        for (let j = 0; j < 4; j++) {
+          const hitJ = j === accJ;
+          const locC = patchStartLocalC + j;
+          ctx.fillStyle = hitJ ? t.charts[1] : t.fg;
+          ctx.font = hitJ ? '700 12px ui-monospace, monospace' : '12px ui-monospace, monospace';
+          ctx.fillText(`j=${j}`, gx + (j + 0.5) * cW, 24);
+          ctx.fillStyle = hitJ ? t.charts[1] : t.muted;
+          ctx.font = '11px ui-monospace, monospace';
+          ctx.fillText(`loc ${locC}`, gx + (j + 0.5) * cW, 42);
+        }
+
+        // Left headers: i=0..1 + local row
+        ctx.textAlign = 'right';
+        for (let i = 0; i < 2; i++) {
+          const hitI = i === accI;
+          const locR = patchStartLocalR + i;
+          ctx.fillStyle = hitI ? t.charts[0] : t.fg;
+          ctx.font = hitI ? '700 12px ui-monospace, monospace' : '12px ui-monospace, monospace';
+          ctx.fillText(`i=${i}`, gx - 8, gy + i * cH + 26);
+          ctx.fillStyle = hitI ? t.charts[0] : t.muted;
+          ctx.font = '11px ui-monospace, monospace';
+          ctx.fillText(`loc ${locR}`, gx - 8, gy + i * cH + 43);
+        }
+
+        for (let i = 0; i < 2; i++) {
+          for (let j = 0; j < 4; j++) {
+            const x = gx + j * cW, y = gy + i * cH;
+            const hit = i === accI && j === accJ;
+            ctx.fillStyle = hit ? t.primary : withAlpha(t.card, 0.95);
+            ctx.fillRect(x, y, cW - 3, cH - 3);
+            ctx.strokeStyle = hit ? '#ffffff' : t.border;
+            ctx.lineWidth = hit ? 2.4 : 1;
+            ctx.strokeRect(x, y, cW - 3, cH - 3);
+            ctx.fillStyle = hit ? '#ffffff' : t.fg;
+            ctx.font = hit ? '700 12px ui-monospace, monospace' : '12px ui-monospace, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(`[${i}][${j}]`, x + (cW - 3) / 2, y + 24);
+
+            const gR = patchStartGlobalR + i;
+            const gC = patchStartGlobalC + j;
+            ctx.fillStyle = hit ? 'rgba(255,255,255,0.92)' : t.muted;
+            ctx.font = '11px ui-monospace, monospace';
+            ctx.fillText(`(${gR},${gC})`, x + (cW - 3) / 2, y + 44);
+          }
+        }
+
+        // Caption below
+        ctx.fillStyle = t.muted; ctx.font = '11.5px system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(`Top line = acc[i][j] · Bottom = global (row, col)`, 150, gy + 2 * cH + 22);
+      }
+    }
+
+    // ---------- Main Render ----------
+    function renderCurrentStep() {
+      if (state.step === 0) drawStep1();
+      if (state.step === 1) drawStep2();
+      if (state.step === 2) updateStep3();
+      if (state.step === 3) drawStep4();
+      if (state.step === 4) drawStep5();
+    }
+
+    buildShapeTable();
+    setStep(0);
+  </script>
+</body>
+</html>

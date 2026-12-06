@@ -1,0 +1,1905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kernel 6 Visual Guide — 16-Byte Loads, Transposed Layout &amp; Bank Conflicts (Problem 4)</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --accent: #a78bfa;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f43f5e;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --chart-3: #34d399;
+      --chart-4: #fbbf24;
+      --chart-5: #f43f5e;
+      --chart-6: #22d3ee;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    code {
+      font-family: var(--mono);
+      font-size: 0.92em;
+      background: rgba(148, 163, 184, 0.12);
+      padding: 1px 5px;
+      border-radius: 5px;
+    }
+
+    button, select {
+      font-family: inherit;
+      color: inherit;
+    }
+
+    .container {
+      max-width: 1140px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+    }
+
+    .subcard {
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .header-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .badge {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted-foreground);
+      background: var(--content);
+      border: 1px solid var(--border);
+      padding: 3px 9px;
+      border-radius: 6px;
+    }
+
+    h1 {
+      margin: 0 0 6px 0;
+      font-size: 1.5rem;
+      letter-spacing: -0.02em;
+    }
+
+    h2 {
+      margin: 0 0 6px 0;
+      font-size: 1.15rem;
+      letter-spacing: -0.01em;
+    }
+
+    h3 {
+      margin: 0 0 4px 0;
+      font-size: 0.96rem;
+    }
+
+    p { margin: 0; }
+    .muted { color: var(--muted-foreground); }
+    .small { font-size: 13px; }
+    .xs { font-size: 12px; }
+    .mono { font-family: var(--mono); }
+    .bold { font-weight: 700; }
+
+    .notice {
+      background: rgba(99, 102, 241, 0.14);
+      border: 1px solid rgba(99, 102, 241, 0.4);
+      color: #c7d2fe;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      max-width: 340px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      white-space: nowrap;
+    }
+
+    .tab-btn {
+      background: var(--card);
+      color: var(--muted-foreground);
+      border: 1px solid var(--border);
+      padding: 9px 15px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .tab-btn:hover { color: var(--foreground); border-color: #64748b; }
+    .tab-btn[aria-selected="true"] {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+      box-shadow: 0 4px 16px rgba(99, 102, 241, 0.35);
+    }
+
+    .tab-panel { display: flex; flex-direction: column; gap: 16px; }
+    .tab-panel.hidden { display: none; }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    .grid-12 {
+      display: grid;
+      grid-template-columns: 5fr 7fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 860px) {
+      .grid-2, .grid-12 { grid-template-columns: 1fr; }
+      .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    .row-between {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn {
+      background: var(--content);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .btn:hover { border-color: #64748b; }
+    .btn-primary {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .btn-primary:hover { filter: brightness(1.08); }
+    .btn-sm { padding: 6px 11px; font-size: 12px; }
+
+    .overflow-x { overflow-x: auto; padding-bottom: 4px; }
+
+    .pill {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+    }
+
+    .cell-box {
+      transition: transform 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .cell-box:hover { transform: translateY(-1px); }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      text-align: left;
+    }
+    th, td {
+      padding: 8px 10px 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    th { color: var(--muted-foreground); font-weight: 600; }
+
+    .stack { display: flex; flex-direction: column; gap: 12px; }
+    .stack-sm { display: flex; flex-direction: column; gap: 8px; }
+    .flex-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+    .select-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+    .select-box select {
+      background: var(--content);
+      border: none;
+      outline: none;
+      font-family: var(--mono);
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .kpi-val {
+      font-family: var(--mono);
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin: 2px 0;
+    }
+
+    .bank-chip { transition: all 0.2s ease; }
+
+    .scene-pill {
+      background: var(--card);
+      color: var(--muted-foreground);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .scene-pill.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    .worker-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      color: #0f172a;
+    }
+    .formula-step {
+      display: grid;
+      grid-template-columns: 34px 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 9px 12px;
+      border-radius: 9px;
+      background: var(--card);
+      border: 1px solid var(--border);
+    }
+    @media (max-width: 700px) {
+      .formula-step { grid-template-columns: 30px 1fr; }
+    }
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--mono);
+      font-weight: 700;
+      font-size: 12px;
+      background: rgba(99, 102, 241, 0.2);
+      color: #c7d2fe;
+      border: 1px solid rgba(99, 102, 241, 0.5);
+    }
+    @keyframes popIn {
+      0% { opacity: 0; transform: translateY(6px) scale(0.97); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .anim-pop { animation: popIn 0.28s ease; }
+
+    .nav-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <header class="card header-wrap">
+      <div style="flex:1; min-width: 260px;">
+        <div class="badges">
+          <span class="badge">Assignment 2 · Problem 4</span>
+          <span class="badge">Kernel 5 → Kernel 6</span>
+          <span class="badge">Leads into Problem 11</span>
+        </div>
+        <h1>Sixteen Bytes at a Time: Turning <em>A</em> on Its Side &amp; Bank Conflicts</h1>
+        <p class="small muted">
+          Step-by-step interactive walkthrough of why Kernel 6 transposes <code>A</code> in shared memory, how <code>float4</code> reads work, and why the transpose creates <code>B<sub>K</sub>/4</code>-way store bank conflicts.
+        </p>
+      </div>
+      <div class="notice">
+        <strong style="color:#fff; display:block; margin-bottom:4px;">Concept First, Paper Second</strong>
+        Problem 4 is a <em>by-hand</em> problem. Use these interactive visuals to lock in the geometry and math, then draw your own grids on paper from understanding!
+      </div>
+    </header>
+
+    <!-- Step Navigation Tabs -->
+    <nav aria-label="Walkthrough Steps" class="tabs">
+      <button class="tab-btn" data-tab="0" aria-selected="true">0. Why Turn A?</button>
+      <button class="tab-btn" data-tab="1" aria-selected="false">1. Part (a): Two Layouts (8×4)</button>
+      <button class="tab-btn" data-tab="2" aria-selected="false">2. Part (b): 16-Byte Reads (k=1)</button>
+      <button class="tab-btn" data-tab="3" aria-selected="false">3. Part (c): Transpose Bank Conflicts</button>
+      <button class="tab-btn" data-tab="4" aria-selected="false">4. Problem 11 Link &amp; Check</button>
+    </nav>
+
+    <!-- ===================================================================== -->
+    <!-- PANEL 0: WHY TURN A?                                                  -->
+    <!-- ===================================================================== -->
+    <section id="panel-0" class="tab-panel">
+      <div class="card stack">
+        <div>
+          <h2>The Core Bottleneck in Kernel 5 → Why Kernel 6 Exists</h2>
+          <p class="small muted">
+            In Kernel 5 (2D outer-product tiling), each thread owns a <code>T<sub>M</sub> × T<sub>N</sub></code> patch of output <code>C</code>.
+            At every inner step <code>k</code>, the thread must load two tiny vectors from shared memory into registers:
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <!-- B side -->
+          <div class="subcard stack-sm">
+            <div class="row-between">
+              <span class="bold small">Vector from B's chunk: <code>B[k][n .. n+3]</code></span>
+              <span class="pill" style="color:var(--success); border-color:var(--success);">Already Contiguous ✓</span>
+            </div>
+            <p class="xs muted">
+              At fixed step <code>k</code>, a thread reads <code>T<sub>N</sub></code> values across <strong>row k</strong> of <code>B</code>. Because <code>B</code> is stored row-major, those 4 floats sit <strong>right next to each other</strong> in memory!
+            </p>
+            <div class="flex-row mono xs overflow-x" style="padding: 4px 0;">
+              <span class="badge">B[k][0]</span>
+              <span class="badge">...</span>
+              <div style="display:flex; gap:4px; padding:4px; border-radius:8px; border:2px solid var(--success); background:var(--card);">
+                <span class="badge" style="color:var(--foreground); font-weight:700;">B[k][4]</span>
+                <span class="badge" style="color:var(--foreground); font-weight:700;">B[k][5]</span>
+                <span class="badge" style="color:var(--foreground); font-weight:700;">B[k][6]</span>
+                <span class="badge" style="color:var(--foreground); font-weight:700;">B[k][7]</span>
+              </div>
+            </div>
+            <div class="xs mono" style="color:var(--success);">
+              → 1 single 16-byte load (float4 / LDS.128) works out of the box!
+            </div>
+          </div>
+
+          <!-- A side -->
+          <div class="subcard stack-sm">
+            <div class="row-between">
+              <span class="bold small">Vector from A's chunk: <code>A[m .. m+3][k]</code></span>
+              <span class="pill" style="color:var(--error); border-color:var(--error);">Strided by B<sub>K</sub> ✗</span>
+            </div>
+            <p class="xs muted">
+              At fixed step <code>k</code>, a thread reads <code>T<sub>M</sub></code> values down <strong>column k</strong> of <code>A</code>. In row-major memory, consecutive rows are <code>B<sub>K</sub></code> words apart!
+            </p>
+            <div class="flex-row mono xs overflow-x" style="padding: 4px 0;">
+              <span class="badge" style="border:2px solid var(--error); color:var(--foreground); font-weight:700;">A[4][k]</span>
+              <span class="muted">···</span>
+              <span class="badge" style="border:2px solid var(--error); color:var(--foreground); font-weight:700;">A[5][k]</span>
+              <span class="muted">···</span>
+              <span class="badge" style="border:2px solid var(--error); color:var(--foreground); font-weight:700;">A[6][k]</span>
+              <span class="muted">···</span>
+              <span class="badge" style="border:2px solid var(--error); color:var(--foreground); font-weight:700;">A[7][k]</span>
+            </div>
+            <div class="xs mono" style="color:var(--error);">
+              → Cannot use float4! Needs 4 separate 4-byte reads — UNLESS we store A turned on its side!
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive 16-byte rule checker -->
+      <div class="card stack">
+        <div class="row-between">
+          <div>
+            <h3>The Hardware Rule for a 16-Byte (<code>float4</code>) Read</h3>
+            <p class="xs muted">
+              A 16-byte instruction (<code>LDG.128</code> from global or <code>LDS.128</code> from shared) fetches <strong>4 consecutive 4-byte words</strong> whose starting word address is a <strong>multiple of 4</strong> (i.e. byte address is a multiple of 16).
+            </p>
+          </div>
+          <span class="badge">Click any starting word below to test!</span>
+        </div>
+
+        <div class="overflow-x">
+          <div id="align-strip" style="display:grid; grid-template-columns: repeat(16, minmax(44px, 1fr)); gap:6px; min-width:760px;"></div>
+        </div>
+        <div id="align-verdict" class="subcard mono small"></div>
+      </div>
+
+      <div class="nav-footer">
+        <span></span>
+        <button class="btn btn-primary next-btn" data-goto="1">Next: Part (a) — Draw Both Layouts →</button>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- PANEL 1: PART (a) TWO LAYOUTS                                         -->
+    <!-- ===================================================================== -->
+    <section id="panel-1" class="tab-panel hidden">
+      <div class="card stack">
+        <div class="row-between">
+          <div>
+            <h2>Part (a): Chunk of <code>A</code> (<code>B<sub>M</sub> = 8</code>, <code>B<sub>K</sub> = 4</code>) in Both Layouts</h2>
+            <p class="xs muted">
+              Hover or click any cell <code>A[m][k]</code> to trace where it lives in both 2D grids and on the flat 1D shared-memory address line (words <code>0..31</code>).
+            </p>
+          </div>
+          <div class="flex-row">
+            <button id="btn-anim-transpose" class="btn btn-primary btn-sm">▶ Animate Turning on Its Side</button>
+            <button id="btn-color-by" class="btn btn-sm">Color by: Column k</button>
+          </div>
+        </div>
+
+        <!-- Inspector bar -->
+        <div id="p1-inspector" class="subcard row-between mono small"></div>
+
+        <!-- Side by side 2D Grids -->
+        <div class="grid-2">
+          <!-- Row-major 8x4 -->
+          <div class="subcard stack-sm">
+            <div class="row-between">
+              <div>
+                <h3>1. Row-Major (Kernel 5): <code>8 × 4</code></h3>
+                <p class="xs mono muted">addr(m, k) = m · B<sub>K</sub> + k = 4m + k</p>
+              </div>
+              <span class="badge">rows = m (0..7)</span>
+            </div>
+            <div class="overflow-x">
+              <div id="grid-k5" style="min-width:290px;"></div>
+            </div>
+          </div>
+
+          <!-- Transposed 4x8 -->
+          <div class="subcard stack-sm">
+            <div class="row-between">
+              <div>
+                <h3>2. Turned on Its Side (Kernel 6): <code>4 × 8</code></h3>
+                <p class="xs mono muted">addr(m, k) = k · B<sub>M</sub> + m = 8k + m</p>
+              </div>
+              <span class="badge">rows = k (0..3)</span>
+            </div>
+            <div class="overflow-x">
+              <div id="grid-k6" style="min-width:440px;"></div>
+            </div>
+            <p class="xs muted">
+              Notice how each <strong>column <code>k</code></strong> of the left grid becomes an entire <strong>horizontal row <code>k</code></strong> on the right! Every color band that ran vertically on the left now runs left-to-right on the right.
+            </p>
+          </div>
+        </div>
+
+        <!-- Flat 1D Shared Memory Tapes -->
+        <div class="subcard stack-sm">
+          <h3>How Hardware Actually Sees Shared Memory (Flat 1D Word Addresses 0..31)</h3>
+          <div class="xs mono muted">Kernel 5 (Row-Major: <code>m·4 + k</code>) — column k values are 4 words apart:</div>
+          <div class="overflow-x">
+            <div id="tape-k5" style="display:flex; gap:3px; min-width:800px;"></div>
+          </div>
+          <div class="xs mono muted">Kernel 6 (Turned: <code>k·8 + m</code>) — all 8 values of column k sit side by side:</div>
+          <div class="overflow-x">
+            <div id="tape-k6" style="display:flex; gap:3px; min-width:800px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="nav-footer">
+        <button class="btn next-btn" data-goto="0">← Back</button>
+        <button class="btn btn-primary next-btn" data-goto="2">Next: Part (b) — 16-Byte Reads →</button>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- PANEL 2: PART (b) 16-BYTE READS                                       -->
+    <!-- ===================================================================== -->
+    <section id="panel-2" class="tab-panel hidden">
+      <div class="card stack">
+        <div class="row-between">
+          <div>
+            <h2>Part (b): Thread Owns Rows <code>4..7</code> (<code>T<sub>M</sub> = 4</code>) at Step <code>k = 1</code></h2>
+            <p class="xs muted">
+              Compare how many 16-byte aligned buckets contain the 4 required values <code>A[4][k], A[5][k], A[6][k], A[7][k]</code> in each layout.
+            </p>
+          </div>
+          <div class="flex-row">
+            <label class="select-box">
+              <span class="muted">Step k:</span>
+              <select id="p2-k">
+                <option value="0">k = 0</option>
+                <option value="1" selected>k = 1 (Problem 4b)</option>
+                <option value="2">k = 2</option>
+                <option value="3">k = 3</option>
+              </select>
+            </label>
+            <label class="select-box">
+              <span class="muted">Thread rows:</span>
+              <select id="p2-rows">
+                <option value="0">m = 0..3</option>
+                <option value="4" selected>m = 4..7 (Problem 4b)</option>
+              </select>
+            </label>
+            <button id="btn-anim-reads" class="btn btn-primary btn-sm">▶ Play Read Instructions</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <!-- K5 Reads -->
+          <div class="subcard stack-sm">
+            <div class="row-between">
+              <h3>Kernel 5 (Row-Major: <code>4m + k</code>)</h3>
+              <span class="pill" style="color:var(--error); border-color:var(--error);">4 reads needed</span>
+            </div>
+            <div id="p2-k5-addrs" class="mono xs" style="background:var(--card); border:1px solid var(--border); border-radius:8px; padding:10px;"></div>
+            <div class="xs muted">16-byte aligned 4-word buckets in shared memory:</div>
+            <div id="p2-k5-buckets" style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:8px;"></div>
+            <p class="xs muted">
+              Because the 4 addresses jump by stride <code>B<sub>K</sub> = 4</code>, every single word lands in a <strong>different</strong> 16-byte aligned bucket. Zero words can share a <code>float4</code> read — you must issue <strong>4 separate reads</strong> (4 scalar 4-byte reads, or 4 wasteful 16-byte reads).
+            </p>
+          </div>
+
+          <!-- K6 Reads -->
+          <div class="subcard stack-sm">
+            <div class="row-between">
+              <h3>Kernel 6 (Turned: <code>8k + m</code>)</h3>
+              <span class="pill" style="color:var(--success); border-color:var(--success);">1 × 16-byte read!</span>
+            </div>
+            <div id="p2-k6-addrs" class="mono xs" style="background:var(--card); border:1px solid var(--border); border-radius:8px; padding:10px;"></div>
+            <div class="xs muted">16-byte aligned 4-word buckets in shared memory:</div>
+            <div id="p2-k6-buckets" style="display:grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap:8px;"></div>
+            <p class="xs muted">
+              The 4 addresses are <strong>consecutive</strong> AND start at a <strong>multiple of 4</strong> (<code>12 % 4 == 0</code>). One single <code>float4</code> (<code>LDS.128</code>) instruction fetches all 4 values into registers in <strong>1 read</strong> — a 4× reduction in shared-memory load instructions for <code>A</code>!
+            </p>
+          </div>
+        </div>
+
+        <div id="p2-anim-status" class="subcard mono xs muted">
+          Click "▶ Play Read Instructions" to watch Kernel 5 issue 4 separate loads while Kernel 6 finishes in 1 single 16-byte load.
+        </div>
+      </div>
+
+      <div class="nav-footer">
+        <button class="btn next-btn" data-goto="1">← Back</button>
+        <button class="btn btn-primary next-btn" data-goto="3">Next: Part (c) — Bank Conflicts →</button>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- PANEL 3: PART (c) BANK CONFLICTS — SIMPLE NO-JARGON + NEW ANIMATION   -->
+    <!-- ===================================================================== -->
+    <section id="panel-3" class="tab-panel hidden">
+      <div class="card stack">
+        <div class="row-between">
+          <div>
+            <h2>Part (c): The Traffic Jam Explained Simply (No Jargon!)</h2>
+            <p class="small muted">
+              Forget scary GPU terms for a second. Imagine <strong>32 workers</strong> (a warp) copying boxes from table <code>A</code> onto a <strong>sideways shelf</strong> that has <strong>32 checkout doors</strong> (banks).
+            </p>
+          </div>
+          <div class="flex-row">
+            <span class="xs bold muted">Width of A (B<sub>K</sub>):</span>
+            <button class="btn btn-sm mono bk-btn" data-bk="4">4</button>
+            <button class="btn btn-sm mono bk-btn" data-bk="8">8</button>
+            <button class="btn btn-sm mono bk-btn" data-bk="16">16</button>
+            <button class="btn btn-sm mono bk-btn" data-bk="32">32</button>
+            <button class="btn btn-sm mono bk-btn" data-bk="64">64</button>
+          </div>
+        </div>
+
+        <!-- Plain-English 3-Line Translation -->
+        <div class="grid-4" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));">
+          <div class="subcard stack-sm" style="border-top: 3px solid var(--chart-1);">
+            <div class="xs bold" style="color:var(--chart-1);">1. The Grab (from A)</div>
+            <p class="xs muted">
+              Each worker grabs <strong>4 boxes sitting side-by-side</strong> in one scoop. If a row of <code>A</code> has <strong>16 boxes</strong> (<code>B<sub>K</sub>=16</code>), then <strong>16 ÷ 4 = 4 workers</strong> team up to clear Row 0 (Workers 0, 1, 2, 3).
+            </p>
+          </div>
+          <div class="subcard stack-sm" style="border-top: 3px solid var(--chart-2);">
+            <div class="xs bold" style="color:var(--chart-2);">2. The Drop (sideways shelf)</div>
+            <p class="xs muted">
+              The shelf is <strong>turned sideways</strong> (<code>16 rows × 64 cols</code>). So Row 0 of <code>A</code> becomes <strong>Column 0</strong> of the shelf! Workers 0, 1, 2, 3 drop their 1st box at shelf rows <strong>0, 4, 8, 12</strong> — all in Column 0.
+            </p>
+          </div>
+          <div class="subcard stack-sm" style="border-top: 3px solid var(--chart-3);">
+            <div class="xs bold" style="color:var(--chart-3);">3. The 32 Doors (Banks)</div>
+            <p class="xs muted">
+              Slots are numbered <code>0, 1, 2, ...</code> and dealt around <strong>32 doors</strong>: <code>Door = slot mod 32</code>. Each door lets only <strong>1 worker through at a time</strong>.
+            </p>
+          </div>
+          <div class="subcard stack-sm" style="border-top: 3px solid var(--error);">
+            <div class="xs bold" style="color:var(--error);">4. The Traffic Jam!</div>
+            <p class="xs muted">
+              Going down 4 rows on a 64-wide shelf jumps by <code>4 × 64 = 256</code> slots. Since <code>256 = 8 × 32</code> (exact full laps!), Workers 0, 1, 2, 3 <strong>ALL hit Door 0</strong> and wait in a 4-person line!
+            </p>
+          </div>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- NEW STEP-BY-STEP STORY ANIMATION STAGE                          -->
+        <!-- =============================================================== -->
+        <div class="subcard stack" style="border: 1px solid rgba(99, 102, 241, 0.45); background: linear-gradient(180deg, rgba(99,102,241,0.08), var(--content) 40%);">
+          <div class="row-between">
+            <div>
+              <h3 style="font-size:1.05rem;">🎬 Step-by-Step Visual Animation: Follow Workers 0, 1, 2, 3</h3>
+              <p class="xs muted">Watch each step slowly — or click any step pill below to jump straight there.</p>
+            </div>
+            <div class="flex-row">
+              <button id="c-anim-play" class="btn btn-primary btn-sm">▶ Play Animation</button>
+              <button id="c-anim-prev" class="btn btn-sm">◀ Prev</button>
+              <button id="c-anim-next" class="btn btn-sm">Next ▶</button>
+            </div>
+          </div>
+
+          <!-- Scene Selector Pills -->
+          <div class="flex-row" id="c-scene-pills">
+            <button class="scene-pill active" data-scene="0">1. Grab 4 Boxes</button>
+            <button class="scene-pill" data-scene="1">2. Place Sideways</button>
+            <button class="scene-pill" data-scene="2">3. Count Slot #</button>
+            <button class="scene-pill" data-scene="3">4. Find Door (mod 32)</button>
+            <button class="scene-pill" data-scene="4">5. Traffic Jam Queue!</button>
+          </div>
+
+          <!-- Dynamic Animated Stage -->
+          <div id="c-anim-stage" class="anim-pop" style="background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; min-height:255px;"></div>
+
+          <!-- Plain-English Caption for current scene -->
+          <div id="c-anim-caption" class="small" style="padding:10px 14px; border-radius:9px; background:rgba(15,23,42,0.55); border:1px solid var(--border);"></div>
+        </div>
+
+        <!-- =============================================================== -->
+        <!-- INTERACTIVE FORMULA DECODER (NO-JARGON STEP BY STEP MATH)       -->
+        <!-- =============================================================== -->
+        <div class="subcard stack">
+          <div class="row-between">
+            <div>
+              <h3>🧮 Formula Decoder: Break the Scary Math into 5 Baby Steps</h3>
+              <p class="xs muted">Pick ANY worker <code>i</code> (0 to 31) and watch every piece of the question's formula turn into plain arithmetic.</p>
+            </div>
+            <div class="flex-row">
+              <span class="xs bold muted">Pick Worker i:</span>
+              <button class="btn btn-sm mono w-pick-btn" data-w="0">i=0</button>
+              <button class="btn btn-sm mono w-pick-btn" data-w="1">i=1</button>
+              <button class="btn btn-sm mono w-pick-btn" data-w="2">i=2</button>
+              <button class="btn btn-sm mono w-pick-btn" data-w="3">i=3</button>
+              <button class="btn btn-sm mono w-pick-btn" data-w="4">i=4</button>
+              <button class="btn btn-sm mono w-pick-btn" data-w="7">i=7</button>
+              <label class="select-box" style="padding:4px 8px;">
+                <span class="muted">Any i:</span>
+                <input id="w-pick-slider" type="range" min="0" max="31" value="1" style="width:90px; accent-color:var(--primary); cursor:pointer;" />
+                <span id="w-pick-val" class="mono bold">1</span>
+              </label>
+            </div>
+          </div>
+
+          <div id="formula-decoder-steps" class="stack-sm"></div>
+
+          <div class="row-between" style="padding-top:4px;">
+            <span class="xs muted">Want to check the 2nd, 3rd, or 4th box that worker drops?</span>
+            <div class="flex-row">
+              <span class="xs muted">Which drop (store):</span>
+              <button class="btn btn-sm mono store-btn" data-s="0">1st (+0)</button>
+              <button class="btn btn-sm mono store-btn" data-s="1">2nd (+1)</button>
+              <button class="btn btn-sm mono store-btn" data-s="2">3rd (+2)</button>
+              <button class="btn btn-sm mono store-btn" data-s="3">4th (+3)</button>
+            </div>
+          </div>
+          <span id="store-idx-label" style="display:none;">#1 (+0)</span>
+        </div>
+
+        <!-- Quick Hardware Q&A Reference -->
+        <div class="grid-2">
+          <div class="subcard stack-sm" style="border-left: 3px solid var(--chart-1);">
+            <div class="xs bold" style="color:var(--chart-1);">Q: What does "shared memory has 32 banks" mean?</div>
+            <p class="xs muted">
+              Shared memory is split into <strong>32 independent SRAM modules</strong> ("32 checkout doors"), each serving one 4-byte <code>float</code> per tick. Words are dealt round-robin: <code>bank = word_addr mod 32</code>. When <em>c</em> warp threads access <em>different</em> addresses in the same bank, that bank serializes them into <em>c</em> ticks (a <strong><em>c</em>-way bank conflict</strong>).
+            </p>
+          </div>
+          <div class="subcard stack-sm" style="border-left: 3px solid var(--accent);">
+            <div class="xs bold" style="color:var(--accent);">Q: How much shared memory does each SM have? (H100 SXM)</div>
+            <p class="xs muted">
+              <strong>228 KB per SM</strong> (shared across all blocks running on that SM, capping <code>blk/SM ≤ ⌊228 KB / smem_per_block⌋</code>), and <strong>at most 48 KB per block</strong> for static <code>__shared__</code> arrays (why <code>128×128</code> at <code>B<sub>K</sub>=64</code> = 64 KB fails in Problem 11).
+            </p>
+          </div>
+        </div>
+
+        <!-- Summary KPI row -->
+        <div class="grid-4">
+          <div class="subcard">
+            <div class="xs muted">Workers sharing 1 row of A</div>
+            <div id="kpi-loads-per-row" class="kpi-val">4</div>
+            <div class="xs mono muted">B<sub>K</sub> ÷ 4</div>
+          </div>
+          <div class="subcard">
+            <div class="xs muted">Checkout doors actually used</div>
+            <div id="kpi-rows-per-warp" class="kpi-val">8</div>
+            <div class="xs mono muted">out of 32 doors</div>
+          </div>
+          <div class="subcard">
+            <div class="xs muted">Line length at each used door</div>
+            <div id="kpi-conflict" class="kpi-val" style="color:var(--warning);">4-way</div>
+            <div class="xs mono muted">Answer = B<sub>K</sub> ÷ 4</div>
+          </div>
+          <div class="subcard">
+            <div class="xs muted">Total ticks for all 4 drops</div>
+            <div id="kpi-cycles" class="kpi-val">16 ticks</div>
+            <div class="xs mono muted">4 drops × line length</div>
+          </div>
+        </div>
+
+        <!-- Exact Paper-Ready Summary Table & Row Map -->
+        <div class="grid-12">
+          <div class="subcard stack-sm">
+            <h3>Whole Team (32 Workers): Who Shares Which Door?</h3>
+            <p class="xs muted">
+              Everyone who grabs from the same row <code>m</code> of <code>A</code> ends up in line at <strong>Door <code>m</code></strong>!
+            </p>
+            <div id="warp-row-map" class="stack-sm mono xs" style="gap:6px; max-height:260px; overflow-y:auto; padding-right:4px;"></div>
+          </div>
+
+          <div class="subcard stack-sm">
+            <div class="row-between">
+              <h3>Exact Paper Answer for Threads 0, 1, 2, 3</h3>
+              <span class="badge">B<sub>M</sub> = 64, B<sub>K</sub> = <span id="tbl-bk">16</span></span>
+            </div>
+            <div class="overflow-x">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Thread i</th>
+                    <th>Row m<sub>i</sub></th>
+                    <th>Col k = k<sub>0</sub>+s</th>
+                    <th>Word Addr (k·64 + m<sub>i</sub>)</th>
+                    <th>Bank (addr mod 32)</th>
+                  </tr>
+                </thead>
+                <tbody id="t03-tbody"></tbody>
+              </table>
+            </div>
+            <div id="t03-insight" class="xs muted" style="background:var(--card); border:1px solid var(--border); border-radius:8px; padding:10px;"></div>
+          </div>
+        </div>
+
+        <!-- Visual 2: 32 Shared Memory Banks Collision Visualizer -->
+        <div class="subcard stack-sm">
+          <div class="row-between">
+            <div>
+              <h3>Live 32-Door Traffic Map (All 32 Workers — Try Changing B<sub>K</sub> Above!)</h3>
+              <p class="xs muted">
+                Each column is one of the 32 checkout doors (<code>Door 0 .. Door 31</code>). Watch the queues grow taller as you click <code>B<sub>K</sub> = 4 → 8 → 16 → 32 → 64</code>!
+              </p>
+            </div>
+            <span id="bank-verdict-pill" class="pill"></span>
+          </div>
+
+          <div class="overflow-x">
+            <div id="banks-viz" style="display:grid; grid-template-columns: repeat(32, minmax(26px, 1fr)); gap:4px; min-width:940px; align-items:end; padding-top:8px;"></div>
+          </div>
+          <div id="bank-hover-detail" class="xs mono muted" style="padding-top:8px; border-top:1px solid var(--border);">
+            Hover over any door column to see which workers are waiting there and their exact slot addresses.
+          </div>
+        </div>
+      </div>
+
+      <div class="nav-footer">
+        <button class="btn next-btn" data-goto="2">← Back</button>
+        <button class="btn btn-primary next-btn" data-goto="4">Next: Problem 11 Connection &amp; Check →</button>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- PANEL 4: PROBLEM 11 LINK & SELF-CHECK                                 -->
+    <!-- ===================================================================== -->
+    <section id="panel-4" class="tab-panel hidden">
+      <div class="card stack">
+        <div>
+          <h2>Connecting Problem 4(c) → Problem 11: Why <code>B<sub>K</sub></code> Has a U-Shaped Runtime Curve</h2>
+          <p class="xs muted" style="margin-top:4px;">
+            Problem 4(c) tells you: <em>"You will need it in Problem 11."</em> Here is the complete master table showing the exact tug-of-war as <code>B<sub>K</sub></code> grows from 4 to 64 (for <code>K = 4,096</code>):
+          </p>
+        </div>
+
+        <div class="overflow-x">
+          <table>
+            <thead>
+              <tr>
+                <th>B<sub>K</sub></th>
+                <th>K / B<sub>K</sub> Rounds</th>
+                <th>Barriers / Block</th>
+                <th>Conflict Degree (B<sub>K</sub>/4)</th>
+                <th>SMEM (64×64 tile)</th>
+                <th>SMEM (128×128 tile)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="bold">4</td>
+                <td>1,024</td>
+                <td style="color:var(--error);">2,048 (heavy!)</td>
+                <td style="color:var(--success);">1-way (free)</td>
+                <td>2 KB</td>
+                <td>4 KB</td>
+              </tr>
+              <tr>
+                <td class="bold">8</td>
+                <td>512</td>
+                <td>1,024</td>
+                <td style="color:var(--success);">2-way</td>
+                <td>4 KB</td>
+                <td>8 KB</td>
+              </tr>
+              <tr style="background:rgba(99,102,241,0.12);">
+                <td class="bold" style="color:var(--chart-1);">16 ★</td>
+                <td>256</td>
+                <td>512</td>
+                <td style="color:var(--warning);">4-way</td>
+                <td>8 KB</td>
+                <td>16 KB</td>
+              </tr>
+              <tr>
+                <td class="bold">32</td>
+                <td>128</td>
+                <td>256</td>
+                <td style="color:var(--error);">8-way</td>
+                <td>16 KB</td>
+                <td>32 KB</td>
+              </tr>
+              <tr>
+                <td class="bold">64</td>
+                <td>64</td>
+                <td style="color:var(--success);">128 (fewest)</td>
+                <td style="color:var(--error); font-weight:700;">16-way (brutal!)</td>
+                <td>32 KB</td>
+                <td style="color:var(--error); font-weight:700;">64 KB &gt; 48 KB limit!</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- SVG U-curve schematic -->
+        <div class="subcard">
+          <div class="xs bold" style="margin-bottom:8px;">Intuition for Problem 11(a): Two Competing Forces as B<sub>K</sub> Increases</div>
+          <svg viewBox="0 0 680 185" style="width:100%; height:auto; display:block;" role="img" aria-label="U-shaped runtime curve vs BK">
+            <line x1="55" y1="150" x2="640" y2="150" stroke="#475569" stroke-width="2" />
+            <line x1="55" y1="20" x2="55" y2="150" stroke="#475569" stroke-width="2" />
+            <path d="M 95 45 Q 240 138 355 128 T 600 50" fill="none" stroke="#6366f1" stroke-width="3.5" stroke-linecap="round" />
+            <circle cx="95" cy="45" r="5" fill="#38bdf8" />
+            <circle cx="220" cy="108" r="5" fill="#a78bfa" />
+            <circle cx="355" cy="128" r="6" fill="#34d399" />
+            <circle cx="480" cy="104" r="5" fill="#fbbf24" />
+            <circle cx="600" cy="50" r="5" fill="#f43f5e" />
+
+            <text x="95" y="170" text-anchor="middle" fill="#94a3b8" font-size="12" font-family="monospace">BK=4</text>
+            <text x="220" y="170" text-anchor="middle" fill="#94a3b8" font-size="12" font-family="monospace">BK=8</text>
+            <text x="355" y="170" text-anchor="middle" fill="#34d399" font-size="12" font-weight="bold" font-family="monospace">BK=16</text>
+            <text x="480" y="170" text-anchor="middle" fill="#94a3b8" font-size="12" font-family="monospace">BK=32</text>
+            <text x="600" y="170" text-anchor="middle" fill="#f43f5e" font-size="12" font-family="monospace">BK=64</text>
+
+            <text x="16" y="88" text-anchor="middle" fill="#94a3b8" font-size="12" transform="rotate(-90 16 88)">Time (ms)</text>
+
+            <text x="165" y="34" text-anchor="middle" fill="#f1f5f9" font-size="12" font-weight="bold">Falling side (small BK)</text>
+            <text x="165" y="50" text-anchor="middle" fill="#94a3b8" font-size="12">Too many K/BK rounds &amp; barriers</text>
+
+            <text x="355" y="114" text-anchor="middle" fill="#34d399" font-size="12" font-weight="bold">Sweet spot</text>
+
+            <text x="530" y="34" text-anchor="middle" fill="#f43f5e" font-size="12" font-weight="bold">Rising side (large BK)</text>
+            <text x="530" y="50" text-anchor="middle" fill="#94a3b8" font-size="12">BK/4-way bank conflicts + SMEM limit</text>
+          </svg>
+        </div>
+      </div>
+
+      <!-- Quick Concept Reinforcement Check -->
+      <div class="card stack">
+        <h3>Quick Concept Lock-In Check (Test Yourself Before Writing on Paper)</h3>
+        <div id="quiz-container" class="stack"></div>
+      </div>
+
+      <div class="nav-footer">
+        <button class="btn next-btn" data-goto="3">← Back to Bank Conflicts</button>
+        <span></span>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const colColors = [
+      'var(--chart-1)',
+      'var(--chart-2)',
+      'var(--chart-3)',
+      'var(--chart-4)'
+    ];
+    const rowColors = [
+      'var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)',
+      'var(--chart-5)', 'var(--chart-6)', 'var(--primary)', 'var(--accent)'
+    ];
+
+    function setActiveTab(idx) {
+      document.querySelectorAll('.tab-btn').forEach((btn, i) => {
+        btn.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+      });
+      document.querySelectorAll('.tab-panel').forEach((p, i) => {
+        p.classList.toggle('hidden', i !== idx);
+      });
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => setActiveTab(Number(btn.dataset.tab)));
+    });
+    document.querySelectorAll('.next-btn').forEach(btn => {
+      btn.addEventListener('click', () => setActiveTab(Number(btn.dataset.goto)));
+    });
+
+    // ---------- PANEL 0: 16-Byte Alignment Interactive Strip ----------
+    let selectedStart = 12;
+    function renderAlignStrip() {
+      const strip = document.getElementById('align-strip');
+      strip.innerHTML = '';
+      const valid = (selectedStart % 4 === 0) && (selectedStart <= 12);
+      for (let w = 0; w < 16; w++) {
+        const inRange = w >= selectedStart && w < selectedStart + 4;
+        const btn = document.createElement('button');
+        btn.className = 'cell-box mono xs';
+        btn.style.cssText = 'border-radius:8px; border:1px solid var(--border); padding:8px 4px; text-align:center; cursor:pointer; background:var(--content); color:var(--foreground);';
+        if (inRange) {
+          btn.style.borderColor = valid ? 'var(--success)' : 'var(--error)';
+          btn.style.borderWidth = '2px';
+          btn.style.background = valid
+            ? 'color-mix(in srgb, var(--success) 20%, var(--card))'
+            : 'color-mix(in srgb, var(--error) 20%, var(--card))';
+          btn.style.fontWeight = '700';
+        } else if (w % 4 === 0) {
+          btn.style.borderColor = 'var(--primary)';
+        }
+        btn.innerHTML = `<div style="color:var(--muted-foreground);">w${w}</div><div>${w * 4}B</div>`;
+        btn.addEventListener('click', () => {
+          selectedStart = Math.min(w, 12);
+          renderAlignStrip();
+        });
+        strip.appendChild(btn);
+      }
+      const verdict = document.getElementById('align-verdict');
+      const end = selectedStart + 3;
+      if (valid) {
+        verdict.style.borderColor = 'var(--success)';
+        verdict.innerHTML = `<span style="color:var(--success);font-weight:700">✓ VALID 16-byte (float4) read!</span> Words [${selectedStart}, ${selectedStart+1}, ${selectedStart+2}, ${end}] are 4 neighbours AND ${selectedStart} mod 4 = 0 (byte offset ${selectedStart*4} is a multiple of 16).`;
+      } else {
+        verdict.style.borderColor = 'var(--error)';
+        verdict.innerHTML = `<span style="color:var(--error);font-weight:700">✗ INVALID 16-byte (float4) read!</span> Words [${selectedStart}..${end}] are neighbours, but start word ${selectedStart} is NOT a multiple of 4 (${selectedStart} mod 4 = ${selectedStart % 4}). It straddles two 16-byte aligned lines!`;
+      }
+    }
+    renderAlignStrip();
+
+    // ---------- PANEL 1: PART (a) TWO LAYOUTS ----------
+    let selM = 4, selK = 1;
+    let colorByCol = true;
+    let animColHighlight = -1;
+    let transposeTimer = null;
+
+    function renderPartA() {
+      const k5Addr = selM * 4 + selK;
+      const k6Addr = selK * 8 + selM;
+      document.getElementById('p1-inspector').innerHTML = `
+        <span>Selected: <strong style="color:var(--chart-1)">A[${selM}][${selK}]</strong> (row m=${selM}, col k=${selK})</span>
+        <span>Kernel 5 (row-major): <strong>${selM}·4 + ${selK} = word ${k5Addr}</strong></span>
+        <span>Kernel 6 (turned): <strong>${selK}·8 + ${selM} = word ${k6Addr}</strong></span>
+      `;
+
+      // Grid K5 (8 rows x 4 cols)
+      const g5 = document.getElementById('grid-k5');
+      let h5 = `<div style="display:grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap:5px; text-align:center; align-items:center;" class="mono xs">
+        <div class="muted bold">m \\ k</div>
+        <div class="bold">k=0</div><div class="bold">k=1</div><div class="bold">k=2</div><div class="bold">k=3</div>`;
+      for (let m = 0; m < 8; m++) {
+        h5 += `<div class="muted bold">m=${m}</div>`;
+        for (let k = 0; k < 4; k++) {
+          const addr = m * 4 + k;
+          const isSel = (m === selM && k === selK);
+          const isAnim = (animColHighlight === k);
+          const baseColor = colorByCol ? colColors[k] : rowColors[m];
+          const bg = isSel
+            ? 'var(--primary)'
+            : isAnim
+              ? `color-mix(in srgb, ${baseColor} 38%, var(--card))`
+              : `color-mix(in srgb, ${baseColor} 15%, var(--card))`;
+          const fg = isSel ? 'var(--primary-foreground)' : 'var(--foreground)';
+          const border = isSel ? 'var(--primary)' : (isAnim ? baseColor : 'var(--border)');
+          h5 += `<button data-m="${m}" data-k="${k}" class="p1-cell cell-box mono xs" style="border-radius:7px; border:1px solid ${border}; padding:6px 4px; cursor:pointer; background:${bg}; color:${fg};">
+            <div class="bold">${addr}</div>
+            <div style="opacity:0.82;">A[${m}][${k}]</div>
+          </button>`;
+        }
+      }
+      h5 += `</div>`;
+      g5.innerHTML = h5;
+
+      // Grid K6 (4 rows x 8 cols)
+      const g6 = document.getElementById('grid-k6');
+      let h6 = `<div style="display:grid; grid-template-columns: 44px repeat(8, minmax(46px, 1fr)); gap:5px; text-align:center; align-items:center;" class="mono xs">
+        <div class="muted bold">k \\ m</div>`;
+      for (let m = 0; m < 8; m++) h6 += `<div class="bold">m=${m}</div>`;
+      for (let k = 0; k < 4; k++) {
+        h6 += `<div class="muted bold">k=${k}</div>`;
+        for (let m = 0; m < 8; m++) {
+          const addr = k * 8 + m;
+          const isSel = (m === selM && k === selK);
+          const isAnim = (animColHighlight === k);
+          const baseColor = colorByCol ? colColors[k] : rowColors[m];
+          const bg = isSel
+            ? 'var(--primary)'
+            : isAnim
+              ? `color-mix(in srgb, ${baseColor} 38%, var(--card))`
+              : `color-mix(in srgb, ${baseColor} 15%, var(--card))`;
+          const fg = isSel ? 'var(--primary-foreground)' : 'var(--foreground)';
+          const border = isSel ? 'var(--primary)' : (isAnim ? baseColor : 'var(--border)');
+          h6 += `<button data-m="${m}" data-k="${k}" class="p1-cell cell-box mono xs" style="border-radius:7px; border:1px solid ${border}; padding:6px 4px; cursor:pointer; background:${bg}; color:${fg};">
+            <div class="bold">${addr}</div>
+            <div style="opacity:0.82;">A[${m}][${k}]</div>
+          </button>`;
+        }
+      }
+      h6 += `</div>`;
+      g6.innerHTML = h6;
+
+      // 1D Tapes
+      const t5 = document.getElementById('tape-k5');
+      const t6 = document.getElementById('tape-k6');
+      t5.innerHTML = '';
+      t6.innerHTML = '';
+      for (let a = 0; a < 32; a++) {
+        const m5 = Math.floor(a / 4), k5 = a % 4;
+        const sel5 = (m5 === selM && k5 === selK);
+        const c5 = colorByCol ? colColors[k5] : rowColors[m5];
+        const b5 = document.createElement('button');
+        b5.className = 'mono xs';
+        b5.style.cssText = `flex:1; border-radius:5px; border:1px solid ${sel5 ? 'var(--primary)' : 'var(--border)'}; padding:5px 2px; text-align:center; cursor:pointer; background:${sel5 ? 'var(--primary)' : (animColHighlight === k5 ? `color-mix(in srgb, ${c5} 38%, var(--card))` : `color-mix(in srgb, ${c5} 15%, var(--card))`)}; color:${sel5 ? 'var(--primary-foreground)' : 'var(--foreground)'}; font-weight:700;`;
+        b5.title = `Word ${a}: A[${m5}][${k5}]`;
+        b5.textContent = a;
+        b5.addEventListener('click', () => { selM = m5; selK = k5; renderPartA(); });
+        t5.appendChild(b5);
+
+        const k6 = Math.floor(a / 8), m6 = a % 8;
+        const sel6 = (m6 === selM && k6 === selK);
+        const c6 = colorByCol ? colColors[k6] : rowColors[m6];
+        const b6 = document.createElement('button');
+        b6.className = 'mono xs';
+        b6.style.cssText = `flex:1; border-radius:5px; border:1px solid ${sel6 ? 'var(--primary)' : 'var(--border)'}; padding:5px 2px; text-align:center; cursor:pointer; background:${sel6 ? 'var(--primary)' : (animColHighlight === k6 ? `color-mix(in srgb, ${c6} 38%, var(--card))` : `color-mix(in srgb, ${c6} 15%, var(--card))`)}; color:${sel6 ? 'var(--primary-foreground)' : 'var(--foreground)'}; font-weight:700;`;
+        b6.title = `Word ${a}: A[${m6}][${k6}]`;
+        b6.textContent = a;
+        b6.addEventListener('click', () => { selM = m6; selK = k6; renderPartA(); });
+        t6.appendChild(b6);
+      }
+
+      document.querySelectorAll('.p1-cell').forEach(el => {
+        el.addEventListener('mouseenter', () => {
+          if (animColHighlight === -1) {
+            selM = Number(el.dataset.m);
+            selK = Number(el.dataset.k);
+            renderPartA();
+          }
+        });
+        el.addEventListener('click', () => {
+          selM = Number(el.dataset.m);
+          selK = Number(el.dataset.k);
+          renderPartA();
+        });
+      });
+    }
+
+    document.getElementById('btn-color-by').addEventListener('click', (e) => {
+      colorByCol = !colorByCol;
+      e.target.textContent = colorByCol ? 'Color by: Column k' : 'Color by: Row m';
+      renderPartA();
+    });
+
+    document.getElementById('btn-anim-transpose').addEventListener('click', () => {
+      if (transposeTimer) clearInterval(transposeTimer);
+      colorByCol = true;
+      document.getElementById('btn-color-by').textContent = 'Color by: Column k';
+      animColHighlight = 0;
+      renderPartA();
+      transposeTimer = setInterval(() => {
+        animColHighlight++;
+        if (animColHighlight > 3) {
+          clearInterval(transposeTimer);
+          transposeTimer = null;
+          animColHighlight = -1;
+        }
+        renderPartA();
+      }, 950);
+    });
+    renderPartA();
+
+    // ---------- PANEL 2: PART (b) 16-BYTE READS ----------
+    let readAnimStep = -1;
+    let readAnimTimer = null;
+
+    function renderPartB() {
+      const k = Number(document.getElementById('p2-k').value);
+      const mStart = Number(document.getElementById('p2-rows').value);
+      const rows = [mStart, mStart + 1, mStart + 2, mStart + 3];
+
+      const k5Targets = rows.map(m => m * 4 + k);
+      const k6Targets = rows.map(m => k * 8 + m);
+
+      document.getElementById('p2-k5-addrs').innerHTML =
+        `Needed values: ${rows.map(m => `A[${m}][${k}]`).join(', ')}<br/>` +
+        `Word addresses: <strong style="color:var(--error)">[${k5Targets.join(', ')}]</strong> (stride = 4)`;
+
+      document.getElementById('p2-k6-addrs').innerHTML =
+        `Needed values: ${rows.map(m => `A[${m}][${k}]`).join(', ')}<br/>` +
+        `Word addresses: <strong style="color:var(--success)">[${k6Targets.join(', ')}]</strong> (contiguous, starts at ${k6Targets[0]} = 4 × ${k6Targets[0]/4})`;
+
+      const renderBuckets = (containerId, targets, isK6) => {
+        const el = document.getElementById(containerId);
+        el.innerHTML = '';
+        let hitOrder = 0;
+        for (let b = 0; b < 8; b++) {
+          const base = b * 4;
+          const words = [base, base + 1, base + 2, base + 3];
+          const hits = words.filter(w => targets.includes(w));
+          const hasHit = hits.length > 0;
+          if (hasHit) hitOrder++;
+
+          const activeAnim = hasHit && (
+            isK6 ? (readAnimStep >= 1) : (readAnimStep >= hitOrder)
+          );
+
+          const card = document.createElement('div');
+          card.className = 'mono xs';
+          const accent = isK6 ? 'var(--success)' : 'var(--error)';
+          card.style.cssText = `border-radius:8px; padding:8px; transition:all 0.2s ease; border:${hasHit ? `2px solid ${accent}` : '1px solid var(--border)'}; background:${hasHit ? (activeAnim ? `color-mix(in srgb, ${accent} 24%, var(--card))` : `color-mix(in srgb, ${accent} 10%, var(--card))`) : 'var(--card)'}; opacity:${hasHit ? '1' : '0.58'};`;
+
+          let inner = `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <span class="muted">Bkt ${b}</span>
+            ${hasHit ? `<span class="bold" style="color:${accent}">#${hitOrder}</span>` : ''}
+          </div><div style="display:grid; grid-template-columns:repeat(4,1fr); gap:3px; text-align:center;">`;
+          words.forEach(w => {
+            const isT = targets.includes(w);
+            inner += `<div style="border-radius:4px; padding:3px 0; ${isT ? `background:${accent}; color:#0f172a; font-weight:700;` : 'background:var(--content); color:var(--muted-foreground);'}">${w}</div>`;
+          });
+          inner += `</div>`;
+          card.innerHTML = inner;
+          el.appendChild(card);
+        }
+      };
+
+      renderBuckets('p2-k5-buckets', k5Targets, false);
+      renderBuckets('p2-k6-buckets', k6Targets, true);
+    }
+
+    document.getElementById('p2-k').addEventListener('change', () => { readAnimStep = -1; renderPartB(); });
+    document.getElementById('p2-rows').addEventListener('change', () => { readAnimStep = -1; renderPartB(); });
+    document.getElementById('btn-anim-reads').addEventListener('click', () => {
+      if (readAnimTimer) clearInterval(readAnimTimer);
+      readAnimStep = 0;
+      const status = document.getElementById('p2-anim-status');
+      renderPartB();
+      readAnimTimer = setInterval(() => {
+        readAnimStep++;
+        if (readAnimStep === 1) {
+          status.innerHTML = `<strong style="color:var(--success)">Cycle 1:</strong> Kernel 6 issues <strong>1 × LDS.128</strong> and ALREADY has all 4 values! Kernel 5 has only fetched 1 of 4 values.`;
+        } else if (readAnimStep <= 4) {
+          status.innerHTML = `<strong style="color:var(--error)">Cycle ${readAnimStep}:</strong> Kernel 6 is DONE (computing!). Kernel 5 is still issuing read #${readAnimStep} of 4...`;
+        } else {
+          clearInterval(readAnimTimer);
+          readAnimTimer = null;
+          status.innerHTML = `Done! Kernel 6 finished in <strong>1 instruction</strong>; Kernel 5 needed <strong>4 instructions</strong>.`;
+        }
+        renderPartB();
+      }, 850);
+    });
+    renderPartB();
+
+    // ---------- PANEL 3: PART (c) BANK CONFLICTS + SIMPLE ANIMATION ----------
+    let curBK = 16;
+    let curStore = 0;
+    const BM_C = 64;
+    let selectedWorker = 1;
+    let curScene = 0;
+    let queueTick = 1;
+    let cAnimTimer = null;
+    let queueSubTimer = null;
+    let s3Flattened = true;
+    let s3Width = 64;
+
+    const wColors = ['#38bdf8', '#a78bfa', '#34d399', '#fbbf24'];
+
+    function renderFormulaDecoder() {
+      const i = selectedWorker;
+      const L = curBK / 4;
+      const m = Math.floor(i / L);
+      const groupPos = i % L;
+      const k0 = groupPos * 4;
+      const k = k0 + curStore;
+      const addr = k * BM_C + m;
+      const laps = Math.floor(addr / 32);
+      const bank = addr % 32;
+
+      document.getElementById('w-pick-slider').value = i;
+      document.getElementById('w-pick-val').textContent = i;
+      document.querySelectorAll('.w-pick-btn').forEach(btn => {
+        const active = Number(btn.dataset.w) === i;
+        btn.style.background = active ? 'var(--primary)' : 'var(--content)';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--foreground)';
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--border)';
+      });
+
+      const stepsEl = document.getElementById('formula-decoder-steps');
+      stepsEl.innerHTML = `
+        <div class="formula-step">
+          <div class="step-num">1</div>
+          <div>
+            <div class="xs bold">How many workers share ONE row of <code>A</code>?</div>
+            <div class="xs muted">One row has <code>B<sub>K</sub> = ${curBK}</code> boxes, and each worker scoops 4 boxes at once.</div>
+          </div>
+          <div class="mono xs bold" style="color:var(--chart-1);">${curBK} ÷ 4 = ${L} worker${L > 1 ? 's' : ''}/row</div>
+        </div>
+        <div class="formula-step">
+          <div class="step-num">2</div>
+          <div>
+            <div class="xs bold">Which row of <code>A</code> does Worker ${i} work on? &nbsp;<code>⌊i / (B<sub>K</sub>/4)⌋</code></div>
+            <div class="xs muted">Divide <code>${i}</code> by <code>${L}</code> and drop any remainder ("every ${L} workers move to the next row").</div>
+          </div>
+          <div class="mono xs bold" style="color:var(--chart-2);">⌊${i} / ${L}⌋ = Row ${m}</div>
+        </div>
+        <div class="formula-step">
+          <div class="step-num">3</div>
+          <div>
+            <div class="xs bold">Which 4 side-by-side boxes in Row ${m} does Worker ${i} scoop? &nbsp;<code>(i mod (B<sub>K</sub>/4)) · 4</code></div>
+            <div class="xs muted">Worker ${i} is #<code>${groupPos}</code> in Row ${m}'s group of ${L}, so it starts at box <code>${groupPos} × 4 = ${k0}</code> (boxes <code>${k0}..${k0+3}</code>). Drop #${curStore+1} is box <code>${k0} + ${curStore} = ${k}</code>.</div>
+          </div>
+          <div class="mono xs bold" style="color:var(--chart-3);">Col k = ${k}</div>
+        </div>
+        <div class="formula-step">
+          <div class="step-num">4</div>
+          <div>
+            <div class="xs bold">Which slot # on the sideways shelf (64 wide)? &nbsp;<code>k · 64 + m</code></div>
+            <div class="xs muted">Turned sideways: go down <code>${k}</code> rows (each row is 64 slots wide) and right <code>${m}</code> steps.</div>
+          </div>
+          <div class="mono xs bold" style="color:var(--warning);">${k} × 64 + ${m} = Slot ${addr}</div>
+        </div>
+        <div class="formula-step" style="border-color: var(--primary);">
+          <div class="step-num" style="background:var(--primary); color:#fff;">5</div>
+          <div>
+            <div class="xs bold">Which of the 32 checkout doors (banks) owns Slot ${addr}? &nbsp;<code>slot mod 32</code></div>
+            <div class="xs muted"><code>${addr} = ${laps} × 32 + ${bank}</code>. Because <code>64 = 2 × 32</code> is ALREADY an exact number of laps around 32 doors, <code>${k} × 64</code> leaves <strong>0 remainder</strong> — so the door is ALWAYS just the row number <code>m = ${m}</code>!</div>
+          </div>
+          <div class="mono xs bold" style="color:var(--chart-1); font-size:13px;">Door (Bank) ${bank}</div>
+        </div>
+      `;
+    }
+
+    function renderCAnimScene() {
+      const stage = document.getElementById('c-anim-stage');
+      const caption = document.getElementById('c-anim-caption');
+      const L = curBK / 4;
+      const shownWorkers = Math.min(4, L);
+
+      document.querySelectorAll('.scene-pill').forEach((p, idx) => {
+        p.classList.toggle('active', idx === curScene);
+      });
+
+      // Helper for first 4 workers (T0..T3) under current curBK
+      const wList = [0, 1, 2, 3].map(i => {
+        const m = Math.floor(i / L);
+        const k0 = (i % L) * 4;
+        const k = k0 + curStore;
+        const addr = k * BM_C + m;
+        const bank = addr % 32;
+        return { i, m, k0, k, addr, bank, color: wColors[i] };
+      });
+
+      stage.classList.remove('anim-pop');
+      void stage.offsetWidth;
+      stage.classList.add('anim-pop');
+
+      if (curScene === 0) {
+        // SCENE 1: Grab 4 boxes from A
+        let rowsHtml = '';
+        const rowsToShow = Math.max(1, Math.ceil(4 / L));
+        for (let r = 0; r < rowsToShow; r++) {
+          let cells = '';
+          const colsToShow = Math.min(curBK, 16);
+          for (let c = 0; c < colsToShow; c++) {
+            const owner = r * L + Math.floor(c / 4);
+            const colr = owner < 4 ? wColors[owner] : '#64748b';
+            const isFirstDrop = (c % 4 === curStore);
+            cells += `<div class="mono xs" style="padding:7px 2px; text-align:center; border-radius:6px; border:${isFirstDrop ? `2px solid ${colr}` : '1px solid var(--border)'}; background:color-mix(in srgb, ${colr} ${isFirstDrop ? '30%' : '14%'}, var(--content)); font-weight:${isFirstDrop ? '700' : '400'};">
+              <div>${c}</div>
+              <div style="font-size:10px; color:${colr};">${owner < 4 ? 'W' + owner : ''}</div>
+            </div>`;
+          }
+          rowsHtml += `<div style="margin-bottom:10px;">
+            <div class="xs mono bold muted" style="margin-bottom:4px;">Row ${r} of A (${curBK} boxes wide${curBK > 16 ? ' — showing first 16' : ''})</div>
+            <div style="display:grid; grid-template-columns: repeat(${colsToShow}, minmax(30px, 1fr)); gap:4px;">${cells}</div>
+          </div>`;
+        }
+
+        const wCards = wList.map(w => `
+          <div style="padding:8px 10px; border-radius:8px; border:1px solid ${w.color}; background:color-mix(in srgb, ${w.color} 12%, var(--content));" class="xs mono">
+            <span class="worker-badge" style="background:${w.color};">W${w.i}</span>
+            &nbsp;Row <strong>${w.m}</strong>, boxes <strong>${w.k0}..${w.k0+3}</strong>
+          </div>
+        `).join('');
+
+        stage.innerHTML = `
+          <div class="stack">
+            <div class="xs bold" style="color:var(--chart-1);">SCENE 1 of 5 — Grabbing 4 Side-by-Side Boxes from Table A (B<sub>K</sub> = ${curBK})</div>
+            <div class="overflow-x">${rowsHtml}</div>
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:8px;">${wCards}</div>
+          </div>
+        `;
+        caption.innerHTML = `<strong>Plain English:</strong> Each worker grabs <strong>4 neighbouring boxes</strong> in one scoop. Because each row has <strong>${curBK} boxes</strong>, it takes <strong>${curBK} ÷ 4 = ${L} worker${L > 1 ? 's' : ''}</strong> to clear one row. ${L >= 4 ? `So Workers <strong>0, 1, 2, 3</strong> ALL grab from <strong>Row 0</strong>!` : `Here only <strong>${L} worker${L > 1 ? 's' : ''}</strong> fit in Row 0, so the next worker moves down to Row 1!`}`;
+      } else if (curScene === 1) {
+        // SCENE 2: Place Sideways onto the shelf
+        const colsShown = Math.max(2, Math.min(4, Math.ceil(4 / L)));
+        const shelfRows = [0, 4, 8, 12].filter(sr => sr < curBK);
+        let shelfHtml = `<div style="display:grid; grid-template-columns: 95px repeat(${colsShown}, minmax(120px, 1fr)) 1fr; gap:6px; align-items:center;" class="mono xs">
+          <div class="muted bold">Shelf Row (k)</div>`;
+        for (let c = 0; c < colsShown; c++) shelfHtml += `<div class="bold" style="text-align:center;">Shelf Col ${c} (was A's Row ${c})</div>`;
+        shelfHtml += `<div class="muted" style="text-align:center;">... up to Col 63</div>`;
+
+        shelfRows.forEach(sr => {
+          const kVal = sr + curStore;
+          shelfHtml += `<div class="muted bold">Row k = ${kVal}</div>`;
+          for (let c = 0; c < colsShown; c++) {
+            const match = wList.find(w => w.m === c && w.k === kVal);
+            if (match) {
+              shelfHtml += `<div style="padding:8px; border-radius:8px; text-align:center; border:2px solid ${match.color}; background:color-mix(in srgb, ${match.color} 22%, var(--content));">
+                <span class="worker-badge" style="background:${match.color};">W${match.i}</span>
+                <div style="margin-top:3px; font-weight:700;">drops A[${match.m}][${match.k}]</div>
+              </div>`;
+            } else {
+              shelfHtml += `<div style="padding:10px; border-radius:8px; text-align:center; border:1px dashed var(--border); color:var(--muted-foreground);">—</div>`;
+            }
+          }
+          shelfHtml += `<div style="padding:10px; border-radius:8px; text-align:center; border:1px dashed var(--border); color:var(--muted-foreground);">···</div>`;
+        });
+        shelfHtml += `</div>`;
+
+        stage.innerHTML = `
+          <div class="stack">
+            <div class="xs bold" style="color:var(--chart-2);">SCENE 2 of 5 — Turning Sideways onto the Shelf (16 rows tall × 64 columns wide)</div>
+            <div class="overflow-x">${shelfHtml}</div>
+          </div>
+        `;
+        caption.innerHTML = `<strong>Plain English:</strong> Because the shelf is <strong>turned on its side</strong>, Row 0 of <code>A</code> becomes <strong>Column 0</strong> of the shelf! Every worker who grabbed from Row 0 now walks over to <strong>Column 0</strong> and drops their box at shelf rows <code>0, 4, 8, 12</code> (spaced 4 rows apart).`;
+      } else if (curScene === 2) {
+        // SCENE 3: Deep interactive explanation of WHY we flatten (Row, Col) -> 1D Slot #
+        const W = s3Width;
+        const s3Workers = wList.map(w => {
+          const slot = w.k * W + w.m;
+          const door = slot % 32;
+          return { ...w, slot, door };
+        });
+
+        // Build visual rows (show key rows up to max k)
+        const keyRows = [0, 1, 2, 3, 4, 8, 12].filter(r => r < curBK || r <= Math.max(...s3Workers.map(w => w.k)));
+        const uniqueRows = [...new Set(keyRows.map(r => r + curStore))].sort((a, b) => a - b);
+
+        let layoutVisual = '';
+        if (!s3Flattened) {
+          // 2D Stacked Shelf View
+          layoutVisual = `<div class="stack-sm">
+            <div class="xs mono muted">How HUMANS draw it (2D Shelf — each row holds <strong>${W}</strong> mailboxes):</div>
+            <div style="display:flex; flex-direction:column; gap:5px;">
+              ${uniqueRows.map((rk, idx) => {
+                const startSlot = rk * W;
+                const endSlot = startSlot + W - 1;
+                const hits = s3Workers.filter(w => w.k === rk);
+                const prevGap = idx > 0 && (rk - uniqueRows[idx - 1] > 1)
+                  ? `<div class="xs mono muted" style="text-align:center; padding:2px 0;">⋮ (${rk - uniqueRows[idx - 1] - 1} more rows of ${W} mailboxes in between) ⋮</div>`
+                  : '';
+                const badges = hits.map(h => `<span class="worker-badge" style="background:${h.color};">W${h.i} @ col ${h.m} → #${h.slot}</span>`).join(' ');
+                return `${prevGap}<div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border-radius:8px; border:${hits.length ? '2px solid var(--chart-3)' : '1px solid var(--border)'}; background:${hits.length ? 'rgba(52,211,153,0.1)' : 'var(--content)'};" class="mono xs">
+                  <span class="bold">Row ${rk}</span>
+                  <span class="muted">Mailboxes [ ${startSlot} , ${startSlot + 1} , … , ${endSlot} ]</span>
+                  <span>${badges || '<span class="muted">(no W0..W3 here)</span>'}</span>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>`;
+        } else {
+          // 1D Unrolled Straight Line of Mailboxes (What GPU hardware actually has!)
+          layoutVisual = `<div class="stack-sm">
+            <div class="xs mono muted">What the GPU HARDWARE actually has (ONE straight 1D line of mailboxes — rows glued end-to-end!):</div>
+            <div class="overflow-x">
+              <div style="display:flex; align-items:stretch; gap:6px; min-width:740px; padding:4px 0;">
+                ${uniqueRows.map((rk, idx) => {
+                  const startSlot = rk * W;
+                  const endSlot = startSlot + W - 1;
+                  const hits = s3Workers.filter(w => w.k === rk);
+                  const gapChip = idx > 0 && (rk - uniqueRows[idx - 1] > 1)
+                    ? `<div class="mono xs muted" style="display:flex; align-items:center; padding:0 4px;">···</div>`
+                    : '';
+                  const badges = hits.map(h => `<div style="margin-top:4px;"><span class="worker-badge" style="background:${h.color};">W${h.i} → #${h.slot}</span></div>`).join('');
+                  return `${gapChip}<div style="flex:1; min-width:105px; padding:8px; border-radius:8px; text-align:center; border:${hits.length ? '2px solid var(--chart-3)' : '1px solid var(--border)'}; background:${hits.length ? 'rgba(52,211,153,0.12)' : 'var(--content)'};" class="mono xs">
+                    <div class="bold">Row ${rk}</div>
+                    <div class="muted" style="font-size:11px;">#${startSlot}..#${endSlot}</div>
+                    ${badges}
+                  </div>`;
+                }).join('')}
+              </div>
+            </div>
+          </div>`;
+        }
+
+        const cards = s3Workers.map((w, idx) => `
+          <div style="padding:10px; border-radius:10px; border:2px solid ${w.color}; background:color-mix(in srgb, ${w.color} 12%, var(--content));" class="stack-sm">
+            <div class="row-between">
+              <span class="worker-badge" style="background:${w.color};">W${w.i}</span>
+              <span class="mono xs muted">(Row ${w.k}, Col ${w.m})</span>
+            </div>
+            <div class="mono xs">Skip ${w.k} rows × ${W} + col ${w.m}</div>
+            <div class="mono bold" style="font-size:1.15rem; color:${w.color};">= Mailbox #${w.slot}</div>
+            <div class="xs mono" style="color:${W === 65 ? 'var(--success)' : 'var(--warning)'};">
+              → Door = ${w.slot} mod 32 = <strong>Door ${w.door}</strong>
+            </div>
+          </div>
+        `).join('');
+
+        const allSameDoor = new Set(s3Workers.map(w => w.door)).size === 1;
+
+        stage.innerHTML = `
+          <div class="stack">
+            <div class="row-between">
+              <div class="xs bold" style="color:var(--chart-3);">SCENE 3 of 5 — WHY Convert (Row, Col) into a 1D Flat Mailbox Number?</div>
+              <div class="flex-row">
+                <button id="s3-toggle-flat" class="btn btn-primary btn-sm">${s3Flattened ? '📐 Show 2D Shelf View' : '📏 Flatten into 1D Mailbox Line!'}</button>
+                <button id="s3-toggle-width" class="btn btn-sm">${W === 64 ? '🧪 Proof: Try Width = 65 (+1 box)' : '↩ Back to Width = 64'}</button>
+              </div>
+            </div>
+
+            <!-- Why required + What if skipped -->
+            <div class="grid-2">
+              <div style="padding:10px 12px; border-radius:9px; background:rgba(56,189,248,0.1); border:1px solid rgba(56,189,248,0.4);" class="xs">
+                <strong style="color:var(--chart-1); display:block; margin-bottom:3px;">❓ Why is this step REQUIRED?</strong>
+                Physical GPU memory has <strong>NO 2D rows or columns</strong> — it is ONE straight 1D line of numbered mailboxes (<code>#0, #1, #2, …</code>). The 32 doors are physically wired to the <strong>1D mailbox number</strong> (<code># mod 32</code>), NOT to <code>(row, col)</code>!
+              </div>
+              <div style="padding:10px 12px; border-radius:9px; background:rgba(244,63,94,0.1); border:1px solid rgba(244,63,94,0.4);" class="xs">
+                <strong style="color:var(--error); display:block; margin-bottom:3px;">⚠️ What if you SKIP this step?</strong>
+                You <strong>cannot find which door</strong> a worker hits! Worse, you'd be fooled by the 2D grid: click <em>"Try Width = 65"</em> above — the 2D coordinates <code>(Row 4, Col 0)</code> don't change at all, yet the crash completely vanishes because the <strong>1D mailbox #</strong> changes!
+              </div>
+            </div>
+
+            <!-- Interactive 2D <-> 1D Flattening Visual -->
+            ${layoutVisual}
+
+            <!-- 4 Worker Cards -->
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap:8px;">${cards}</div>
+
+            ${W === 65 ? `<div class="xs mono" style="padding:9px 12px; border-radius:8px; background:rgba(52,211,153,0.15); border:1px solid var(--success); color:#a7f3d0;">
+              ✅ PROOF! Same exact 2D positions (Row 0, 4, 8, 12 in Col 0) — but adding 1 padding box per row (width 64 → 65) changed the 1D mailbox numbers to <strong>${s3Workers.map(w => w.slot).join(', ')}</strong> → Doors <strong>${s3Workers.map(w => w.door).join(', ')}</strong> (NO CRASH!). That's why the 1D flat slot # is the ONLY thing that decides bank conflicts!
+            </div>` : (allSameDoor && curBK >= 16 ? `<div class="xs mono" style="padding:9px 12px; border-radius:8px; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.45); color:#fde68a;">
+              💥 Because width = 64, flattening gives mailboxes <strong>${s3Workers.map(w => w.slot).join(', ')}</strong> — all jumping by 256, which ALL hit <strong>Door 0</strong>! Click "🧪 Proof: Try Width = 65" above to see why flattening is the key!
+            </div>` : '')}
+          </div>
+        `;
+
+        document.getElementById('s3-toggle-flat').addEventListener('click', () => {
+          stopCAnim();
+          s3Flattened = !s3Flattened;
+          renderCAnimScene();
+        });
+        document.getElementById('s3-toggle-width').addEventListener('click', () => {
+          stopCAnim();
+          s3Width = (s3Width === 64) ? 65 : 64;
+          renderCAnimScene();
+        });
+
+        caption.innerHTML = `<strong>Bottom line:</strong> Computers don't have 2D memory — they glue every row of <strong>${W}</strong> boxes end-to-end into one 1D line. Formula: <code>flat_slot = (rows skipped) × ${W} + col</code>. Without this 1D number, you can't divide by 32 to find the door!`;
+      } else if (curScene === 3) {
+        // SCENE 4: Find the Checkout Door (mod 32)
+        const cards = wList.map(w => {
+          const laps = Math.floor(w.addr / 32);
+          return `
+            <div style="padding:12px; border-radius:10px; border:2px solid ${w.color}; background:color-mix(in srgb, ${w.color} 12%, var(--content));" class="stack-sm">
+              <div class="row-between">
+                <span class="worker-badge" style="background:${w.color};">Worker ${w.i}</span>
+                <span class="mono xs bold">Slot ${w.addr}</span>
+              </div>
+              <div class="mono xs muted">${w.addr} ÷ 32 = <strong>${laps} full laps</strong>, remainder <strong style="color:#fff;">${w.bank}</strong></div>
+              <div style="padding:6px 10px; border-radius:8px; background:var(--card); border:1px solid ${w.color}; text-align:center;" class="mono bold">
+                🚪 Runs to Door ${w.bank}
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        stage.innerHTML = `
+          <div class="stack">
+            <div class="xs bold" style="color:var(--warning);">SCENE 4 of 5 — Which of the 32 Checkout Doors Owns That Slot? (Remainder ÷ 32)</div>
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:10px;">${cards}</div>
+            <div class="xs mono" style="padding:10px 12px; border-radius:8px; background:rgba(251,191,36,0.12); border:1px solid rgba(251,191,36,0.45); color:#fde68a;">
+              💡 THE MAGIC TRICK: 64 is EXACTLY 2 × 32 (two full laps around the 32 doors). So 256 = 8 × 32 (eight full laps)! Jumping by 256 ALWAYS lands you back at the EXACT SAME DOOR!
+            </div>
+          </div>
+        `;
+        caption.innerHTML = `<strong>Plain English:</strong> Divide each slot number by 32 and look at the <strong>remainder</strong>. For <code>B<sub>K</sub> = 16</code>: <code>0, 256, 512, 768</code> ALL have remainder <strong>0</strong> — so Workers 0, 1, 2, 3 ALL run straight to <strong>Door 0</strong>!`;
+      } else {
+        // SCENE 5: Traffic Jam Queue Tick-by-Tick!
+        const conflict = Math.min(32, L);
+        const door0Workers = [];
+        for (let i = 0; i < 32; i++) {
+          if (Math.floor(i / L) === 0) door0Workers.push(i);
+        }
+        const activeIdx = ((queueTick - 1) % door0Workers.length);
+
+        const queueHtml = door0Workers.slice(0, 8).map((wi, idx) => {
+          const isNow = idx === activeIdx;
+          const isDone = idx < activeIdx;
+          const c = wi < 4 ? wColors[wi] : '#f43f5e';
+          const status = isNow ? '🟢 PASSING NOW' : (isDone ? '✓ DONE' : '⏳ WAITING');
+          return `<div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-radius:8px; border:${isNow ? `2px solid var(--success)` : '1px solid var(--border)'}; background:${isNow ? 'rgba(52,211,153,0.18)' : 'var(--content)'}; opacity:${isDone ? '0.55' : '1'};" class="mono xs">
+            <span><span class="worker-badge" style="background:${c};">W${wi}</span> &nbsp;Slot ${(wi % L) * 4 * 64 + curStore * 64}</span>
+            <span class="bold" style="color:${isNow ? 'var(--success)' : (isDone ? 'var(--muted-foreground)' : 'var(--warning)')};">${status}</span>
+          </div>`;
+        }).join('');
+
+        stage.innerHTML = `
+          <div class="stack">
+            <div class="row-between">
+              <div class="xs bold" style="color:var(--error);">SCENE 5 of 5 — Live Traffic Jam at Door 0! (${conflict} worker${conflict > 1 ? 's' : ''} in line → ${conflict} clock tick${conflict > 1 ? 's' : ''})</div>
+              <span class="pill" style="color:var(--warning); border-color:var(--warning);">Tick ${activeIdx + 1} of ${conflict}</span>
+            </div>
+            <div class="grid-2">
+              <div class="stack-sm">
+                <div class="xs bold mono">🚪 Checkout Door 0 (only 1 worker allowed per tick!)</div>
+                ${queueHtml}
+                ${door0Workers.length > 8 ? `<div class="xs mono muted">+ ${door0Workers.length - 8} more workers waiting behind them in Door 0's line!</div>` : ''}
+              </div>
+              <div class="subcard stack-sm" style="justify-content:center;">
+                <div class="xs bold" style="color:var(--chart-1);">What about all 32 workers together?</div>
+                <p class="xs muted">
+                  • <strong>Doors 0 to ${32 / conflict - 1}</strong> each have a <strong>${conflict}-person line</strong>.<br/>
+                  • <strong>Doors ${32 / conflict} to 31</strong> sit <strong>${32 - 32 / conflict === 0 ? '0 empty — ALL 32 busy! 🎉' : `${32 - 32 / conflict} completely empty!`}</strong><br/><br/>
+                  <strong>General Rule (for Problem 4c &amp; Problem 11):</strong><br/>
+                  Line length = <code>B<sub>K</sub> ÷ 4</code>!
+                </p>
+                <div class="mono xs" style="padding:8px; border-radius:7px; background:var(--card); border:1px solid var(--border);">
+                  B<sub>K</sub>=4→<strong>1</strong> | B<sub>K</sub>=8→<strong>2</strong> | B<sub>K</sub>=16→<strong>4</strong> | B<sub>K</sub>=32→<strong>8</strong> | B<sub>K</sub>=64→<strong>16</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+        caption.innerHTML = conflict === 1
+          ? `<strong>No traffic jam!</strong> At <code>B<sub>K</sub> = 4</code>, every worker goes to a DIFFERENT door (Doors 0..31). All 32 finish in <strong>1 tick</strong>!`
+          : `<strong>Traffic jam!</strong> At <code>B<sub>K</sub> = ${curBK}</code>, <strong>${conflict} workers</strong> pile up at Door 0 and must go through one-by-one — taking <strong>${conflict} ticks</strong> instead of 1 (${conflict}-way bank conflict)!`;
+      }
+    }
+
+    function stopCAnim() {
+      if (cAnimTimer) { clearInterval(cAnimTimer); cAnimTimer = null; }
+      if (queueSubTimer) { clearInterval(queueSubTimer); queueSubTimer = null; }
+      document.getElementById('c-anim-play').textContent = '▶ Play Animation';
+    }
+
+    function startQueueTicker() {
+      if (queueSubTimer) clearInterval(queueSubTimer);
+      if (curScene === 4) {
+        queueTick = 1;
+        queueSubTimer = setInterval(() => {
+          queueTick++;
+          renderCAnimScene();
+        }, 900);
+      }
+    }
+
+    document.querySelectorAll('.scene-pill').forEach(p => {
+      p.addEventListener('click', () => {
+        stopCAnim();
+        curScene = Number(p.dataset.scene);
+        renderCAnimScene();
+        startQueueTicker();
+      });
+    });
+
+    document.getElementById('c-anim-prev').addEventListener('click', () => {
+      stopCAnim();
+      curScene = (curScene + 4) % 5;
+      renderCAnimScene();
+      startQueueTicker();
+    });
+
+    document.getElementById('c-anim-next').addEventListener('click', () => {
+      stopCAnim();
+      curScene = (curScene + 1) % 5;
+      renderCAnimScene();
+      startQueueTicker();
+    });
+
+    document.getElementById('c-anim-play').addEventListener('click', () => {
+      if (cAnimTimer) {
+        stopCAnim();
+        return;
+      }
+      curScene = 0;
+      queueTick = 1;
+      document.getElementById('c-anim-play').textContent = '⏸ Pause Animation';
+      renderCAnimScene();
+      cAnimTimer = setInterval(() => {
+        if (curScene < 4) {
+          curScene++;
+          renderCAnimScene();
+          if (curScene === 4) startQueueTicker();
+        } else {
+          stopCAnim();
+          startQueueTicker();
+        }
+      }, 2600);
+    });
+
+    document.querySelectorAll('.w-pick-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        selectedWorker = Number(btn.dataset.w);
+        renderFormulaDecoder();
+      });
+    });
+    document.getElementById('w-pick-slider').addEventListener('input', (e) => {
+      selectedWorker = Number(e.target.value);
+      renderFormulaDecoder();
+    });
+
+    function renderPartC() {
+      document.querySelectorAll('.bk-btn').forEach(btn => {
+        const active = Number(btn.dataset.bk) === curBK;
+        btn.style.background = active ? 'var(--primary)' : 'var(--content)';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--foreground)';
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--border)';
+      });
+      document.querySelectorAll('.store-btn').forEach(btn => {
+        const active = Number(btn.dataset.s) === curStore;
+        btn.style.background = active ? 'var(--primary)' : 'var(--card)';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--foreground)';
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--border)';
+      });
+
+      renderFormulaDecoder();
+      renderCAnimScene();
+
+      const L = curBK / 4;
+      const conflict = Math.min(32, L);
+      const distinctRows = 32 / conflict;
+
+      document.getElementById('store-idx-label').textContent = `#${curStore + 1} (+${curStore})`;
+      document.getElementById('tbl-bk').textContent = curBK;
+      document.getElementById('kpi-loads-per-row').textContent = L;
+      document.getElementById('kpi-rows-per-warp').textContent = distinctRows;
+
+      const kpiConf = document.getElementById('kpi-conflict');
+      kpiConf.textContent = conflict === 1 ? '1-way (FREE!)' : `${conflict}-way`;
+      kpiConf.style.color = conflict === 1 ? 'var(--success)' : (conflict <= 4 ? 'var(--warning)' : 'var(--error)');
+      document.getElementById('kpi-cycles').textContent = `${4 * conflict} ticks`;
+
+      const threads = [];
+      const bankBuckets = Array.from({ length: 32 }, () => []);
+      for (let i = 0; i < 32; i++) {
+        const m = Math.floor(i / L);
+        const k0 = (i % L) * 4;
+        const k = k0 + curStore;
+        const addr = k * BM_C + m;
+        const bank = addr % 32;
+        const info = { i, m, k0, k, addr, bank };
+        threads.push(info);
+        bankBuckets[bank].push(info);
+      }
+
+      const rowMap = document.getElementById('warp-row-map');
+      rowMap.innerHTML = '';
+      for (let r = 0; r < distinctRows; r++) {
+        const group = threads.filter(t => t.m === r);
+        const color = rowColors[r % rowColors.length];
+        const rowDiv = document.createElement('div');
+        rowDiv.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 10px; border-radius:7px; border:1px solid var(--border); background:var(--card);';
+        rowDiv.innerHTML = `
+          <span class="bold" style="color:${color}">Row m=${r} → Door ${r}</span>
+          <span class="muted">W${group[0].i}${group.length > 1 ? `..W${group[group.length - 1].i}` : ''} (${group.length} worker${group.length > 1 ? 's' : ''})</span>
+        `;
+        rowMap.appendChild(rowDiv);
+      }
+
+      const tbody = document.getElementById('t03-tbody');
+      tbody.innerHTML = '';
+      for (let i = 0; i < 4; i++) {
+        const t = threads[i];
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="bold">Thread ${t.i}</td>
+          <td>m = ${t.m}</td>
+          <td>k = ${t.k0} + ${curStore} = ${t.k}</td>
+          <td class="bold">${t.k}·64 + ${t.m} = ${t.addr}</td>
+          <td><span style="padding:2px 8px; border-radius:6px; font-weight:700; background:color-mix(in srgb, ${rowColors[t.bank % rowColors.length]} 20%, var(--card)); color:${rowColors[t.bank % rowColors.length]}">Bank ${t.bank}</span></td>
+        `;
+        tbody.appendChild(tr);
+      }
+
+      const insight = document.getElementById('t03-insight');
+      if (curBK === 16 && curStore === 0) {
+        insight.innerHTML = `<strong style="color:var(--foreground);">Exact Problem 4(c) answer:</strong> At the 1st store with <code>B<sub>M</sub>=64, B<sub>K</sub>=16</code>, threads 0, 1, 2, 3 write word addresses <strong style="color:var(--foreground);">0, 256, 512, 768</strong> — ALL in <strong style="color:var(--chart-1);">Bank 0</strong>! Because 256 = 8×32, all 4 wait in line at Bank 0 (4-way conflict).`;
+      } else if (curBK === 4) {
+        insight.innerHTML = `With <code>B<sub>K</sub>=4</code>, only 1 worker loads each row of <code>A</code>. Workers 0, 1, 2, 3 go to Doors 0, 1, 2, 3 → <strong style="color:var(--success);">no traffic jam!</strong>`;
+      } else {
+        insight.innerHTML = `With <code>B<sub>K</sub>=${curBK}</code>, <strong style="color:var(--foreground);">${L}</strong> workers share each row of <code>A</code> and jump by <code>4·64 = 256</code> slots (exact laps of 32), creating a <strong style="color:var(--warning);">${conflict}-person line</strong> at Doors 0..${distinctRows - 1}.`;
+      }
+
+      const pill = document.getElementById('bank-verdict-pill');
+      pill.textContent = conflict === 1 ? '1 worker / door — No Traffic Jam!' : `${conflict} workers / door — ${conflict}-way Traffic Jam`;
+      const pillColor = conflict === 1 ? 'var(--success)' : (conflict <= 4 ? 'var(--warning)' : 'var(--error)');
+      pill.style.color = pillColor;
+      pill.style.borderColor = pillColor;
+      pill.style.background = `color-mix(in srgb, ${pillColor} 14%, var(--card))`;
+
+      const viz = document.getElementById('banks-viz');
+      viz.innerHTML = '';
+      for (let b = 0; b < 32; b++) {
+        const hits = bankBuckets[b];
+        const col = document.createElement('div');
+        col.style.cssText = 'display:flex; flex-direction:column; align-items:center; gap:3px; cursor:pointer;';
+        const stack = document.createElement('div');
+        stack.style.cssText = 'width:100%; display:flex; flex-direction:column-reverse; gap:2px; min-height:145px; justify-content:flex-start;';
+
+        hits.forEach(h => {
+          const chip = document.createElement('div');
+          chip.className = 'bank-chip mono xs';
+          const bgColor = hits.length === 1 ? 'var(--success)' : (hits.length <= 4 ? 'var(--warning)' : 'var(--error)');
+          chip.style.cssText = `width:100%; border-radius:3px; text-align:center; line-height:1.15; padding:${hits.length > 8 ? '0' : '2px 0'}; height:${hits.length > 8 ? '8px' : 'auto'}; background:color-mix(in srgb, ${bgColor} 28%, var(--card)); border:1px solid ${bgColor};`;
+          chip.textContent = hits.length <= 8 ? `${h.i}` : '';
+          stack.appendChild(chip);
+        });
+
+        const label = document.createElement('div');
+        label.className = 'mono xs';
+        label.style.cssText = `padding-top:4px; border-top:1px solid var(--border); width:100%; text-align:center; color:${hits.length > 0 ? 'var(--foreground)' : 'var(--muted-foreground)'}; font-weight:${hits.length > 0 ? '700' : '400'};`;
+        label.textContent = b;
+
+        col.appendChild(stack);
+        col.appendChild(label);
+
+        col.addEventListener('mouseenter', () => {
+          const detail = document.getElementById('bank-hover-detail');
+          if (hits.length === 0) {
+            detail.innerHTML = `<strong style="color:var(--foreground);">Door (Bank) ${b}:</strong> Empty! (0 workers visit Door ${b} when B<sub>K</sub>=${curBK}).`;
+          } else {
+            const list = hits.map(h => `W${h.i}→slot ${h.addr}`).join(', ');
+            detail.innerHTML = `<strong style="color:var(--foreground);">Door (Bank) ${b} (${hits.length} worker${hits.length > 1 ? 's' : ''} in line):</strong> ${list}`;
+          }
+        });
+        viz.appendChild(col);
+      }
+    }
+
+    document.querySelectorAll('.bk-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        curBK = Number(btn.dataset.bk);
+        renderPartC();
+      });
+    });
+    document.querySelectorAll('.store-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        curStore = Number(btn.dataset.s);
+        renderPartC();
+      });
+    });
+    renderPartC();
+
+    // ---------- PANEL 4: SELF-CHECK QUIZ ----------
+    const quizData = [
+      {
+        q: '1. Why does Kernel 6 transpose ONLY A’s chunk in shared memory, and NOT B’s chunk?',
+        options: [
+          'Because B is smaller than A in shared memory.',
+          'Because at step k, a thread reads B[k][n..n+TN-1] across a row (already contiguous), whereas it reads A[m..m+TM-1][k] down a column (strided by BK).',
+          'Because global memory loads from B cannot use float4.'
+        ],
+        correct: 1,
+        explain: 'Exactly! In row-major order, row k of B is already contiguous for float4 reads. Column k of A is strided by BK, so turning A on its side makes column k contiguous too!'
+      },
+      {
+        q: '2. Suppose a thread reads words [13, 14, 15, 16] from shared memory. Can one 16-byte (float4) read fetch them?',
+        options: [
+          'Yes — they are four neighbouring words.',
+          'No — 13 is not a multiple of 4, so it crosses a 16-byte alignment boundary.'
+        ],
+        correct: 1,
+        explain: 'Right! A 16-byte read requires BOTH four neighbouring words AND a starting word address that is a multiple of 4 (0, 4, 8, 12, ...).'
+      },
+      {
+        q: '3. With BM = 64 and BK = 32, how many threads in a warp collide on the same shared-memory bank during the first store into turned A?',
+        options: [
+          '4 threads (4-way conflict)',
+          '8 threads (8-way conflict)',
+          '16 threads (16-way conflict)'
+        ],
+        correct: 1,
+        explain: 'Spot on! BK/4 = 32/4 = 8 threads load from the same row m of A and store down column m of turned A spaced by 4·64 = 256 words (≡ 0 mod 32), so all 8 hit Bank m.'
+      }
+    ];
+
+    const qContainer = document.getElementById('quiz-container');
+    quizData.forEach(item => {
+      const box = document.createElement('div');
+      box.className = 'subcard stack-sm';
+      box.innerHTML = `<div class="small bold">${item.q}</div>`;
+      const opts = document.createElement('div');
+      opts.className = 'stack-sm';
+      const fb = document.createElement('div');
+      fb.className = 'mono xs';
+      fb.style.display = 'none';
+
+      item.options.forEach((opt, oi) => {
+        const btn = document.createElement('button');
+        btn.className = 'xs';
+        btn.style.cssText = 'text-align:left; padding:9px 12px; border-radius:8px; border:1px solid var(--border); background:var(--card); color:var(--foreground); cursor:pointer; transition:all 0.15s ease;';
+        btn.textContent = opt;
+        btn.addEventListener('click', () => {
+          opts.querySelectorAll('button').forEach(b => {
+            b.style.borderColor = 'var(--border)';
+            b.style.background = 'var(--card)';
+          });
+          const ok = oi === item.correct;
+          btn.style.borderColor = ok ? 'var(--success)' : 'var(--error)';
+          btn.style.background = ok
+            ? 'color-mix(in srgb, var(--success) 16%, var(--card))'
+            : 'color-mix(in srgb, var(--error) 16%, var(--card))';
+          fb.style.display = 'block';
+          fb.style.color = ok ? 'var(--success)' : 'var(--error)';
+          fb.textContent = ok ? `✓ ${item.explain}` : '✗ Not quite — try again or check the previous tab!';
+        });
+        opts.appendChild(btn);
+      });
+
+      box.appendChild(opts);
+      box.appendChild(fb);
+      qContainer.appendChild(box);
+    });
+  </script>
+</body>
+</html>
