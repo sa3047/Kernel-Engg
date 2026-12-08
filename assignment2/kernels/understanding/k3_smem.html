@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kernel 3 — Shared-Memory Tiling</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --card-border: #2c3b52;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f43f5e;
+      --chart-1: #38bdf8;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px 36px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    code, pre { font-family: var(--mono); }
+    code {
+      font-size: 0.92em;
+      background: rgba(148, 163, 184, 0.14);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .container { max-width: 960px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .header { padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+    .header h1 { margin: 0 0 4px; font-size: 21px; font-weight: 700; }
+    .header p { margin: 0; color: var(--muted-foreground); font-size: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .panel {
+      background: var(--content); border: 1px solid var(--card-border);
+      border-radius: 10px; padding: 12px;
+    }
+    .sec-title { margin: 0; font-size: 16px; font-weight: 700; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+    .btn {
+      display: inline-flex; align-items: center; padding: 6px 11px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--content); color: var(--foreground);
+      font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover { border-color: var(--primary); }
+    .btn-primary, .btn-active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .split { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
+    @media (min-width: 820px) { .split { grid-template-columns: 1.45fr 1fr; } }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+    pre {
+      margin: 0; padding: 12px; border-radius: 8px; background: var(--background);
+      border: 1px solid var(--card-border); font-size: 12px; line-height: 1.65; overflow-x: auto;
+    }
+    .ln { display: block; margin: 0 -12px; padding: 0 12px; border-left: 3px solid transparent; }
+    .ln-load { background: rgba(56, 189, 248, 0.16); border-left-color: var(--chart-1); }
+    .ln-sync { background: rgba(251, 191, 36, 0.16); border-left-color: var(--warning); }
+    .ln-fma  { background: rgba(52, 211, 153, 0.16); border-left-color: var(--success); }
+    .status-line { font-size: 13px; font-weight: 600; color: var(--foreground); }
+    .sum-line { font-family: var(--mono); font-size: 12px; color: var(--success); word-break: break-word; }
+    .rule-box {
+      text-align: center; font-family: var(--mono); font-size: 16px; font-weight: 700;
+      padding: 10px 12px; border-radius: 8px; background: var(--background);
+      border: 1px solid var(--border); letter-spacing: 0.01em;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 7px 10px; border-bottom: 1px solid var(--card-border); text-align: left; }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted-foreground); }
+    .col-a { color: var(--chart-1); }
+    .col-b { color: var(--success); }
+    .slide-hl { color: var(--warning); font-weight: 700; }
+    .mono-line {
+      font-family: var(--mono); font-size: 12px; margin-top: 8px; padding: 6px 8px;
+      border-radius: 6px; background: var(--background); border: 1px solid var(--card-border);
+      overflow-x: auto; white-space: nowrap;
+    }
+    .muted { color: var(--muted-foreground); }
+    .note { font-size: 12px; color: var(--muted-foreground); }
+    input[type="range"] { accent-color: var(--primary); width: 76px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>Kernel 3 — Shared-Memory Tiling</h1>
+      <p>Load a 32×32 chunk of A and B into shared memory, sync, multiply, sync, slide.</p>
+    </header>
+
+    <!-- SECTION 1: ONE LOOP ITERATION -->
+    <section class="card">
+      <div class="controls" style="justify-content:space-between;">
+        <h2 class="sec-title">1. One loop iteration</h2>
+        <span class="note">4×4 shown; real kernel is 32×32.</span>
+      </div>
+
+      <div class="controls">
+        <button id="prevBtn" type="button" class="btn">← Prev</button>
+        <button id="playBtn" type="button" class="btn btn-primary">▶ Play</button>
+        <button id="nextBtn" type="button" class="btn">Next →</button>
+        <button id="resetBtn" type="button" class="btn">Reset</button>
+        <label class="controls" style="margin-left:auto;">
+          <span>tx</span>
+          <input id="txSlider" type="range" min="0" max="3" value="2" />
+          <span id="txVal" style="font-family:var(--mono); font-weight:700; min-width:12px;">2</span>
+        </label>
+        <label class="controls">
+          <span>ty</span>
+          <input id="tySlider" type="range" min="0" max="3" value="1" />
+          <span id="tyVal" style="font-family:var(--mono); font-weight:700; min-width:12px;">1</span>
+        </label>
+      </div>
+
+      <div class="split">
+        <div class="panel">
+          <svg id="loopSvg" viewBox="0 0 560 300" style="width:100%; height:auto; display:block;" role="img" aria-label="Kernel 3 loop animation"></svg>
+        </div>
+        <div class="panel">
+          <pre><span class="ln">for (bk = 0; bk &lt; K; bk += 32) {</span><span id="lnLoadA" class="ln">  As[ty][tx] = A[row*K + (bk+tx)];</span><span id="lnLoadB" class="ln">  Bs[ty][tx] = B[(bk+ty)*N + col];</span><span id="lnSync1" class="ln">  __syncthreads();</span><span class="ln">  for (k = 0; k &lt; 32; ++k)</span><span id="lnFma" class="ln">    sum += As[ty][k] * Bs[k][tx];</span><span id="lnSync2" class="ln">  __syncthreads();</span><span class="ln">}</span></pre>
+        </div>
+      </div>
+
+      <div class="panel" style="display:flex; flex-direction:column; gap:4px;">
+        <div id="statusLine" class="status-line"></div>
+        <div id="sumLine" class="sum-line"></div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: WHY THE INDEXING LOOKS LIKE THIS -->
+    <section class="card">
+      <h2 class="sec-title">2. Why the indexing looks like this</h2>
+
+      <div class="rule-box">position = row × width + col</div>
+
+      <div class="panel" style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th></th>
+              <th class="col-a">A (M×K)</th>
+              <th class="col-b">B (K×N)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="muted">Window slides</td>
+              <td class="col-a">right →</td>
+              <td class="col-b">down ↓</td>
+            </tr>
+            <tr>
+              <td class="muted">Notepad spot</td>
+              <td class="col-a"><code>As[ty][tx]</code></td>
+              <td class="col-b"><code>Bs[ty][tx]</code></td>
+            </tr>
+            <tr>
+              <td class="muted">row</td>
+              <td class="col-a"><code>row</code> (fixed)</td>
+              <td><span class="slide-hl"><code>bk + ty</code> (slides)</span></td>
+            </tr>
+            <tr>
+              <td class="muted">width</td>
+              <td class="col-a"><code>K</code></td>
+              <td class="col-b"><code>N</code></td>
+            </tr>
+            <tr>
+              <td class="muted">col</td>
+              <td><span class="slide-hl"><code>bk + tx</code> (slides)</span></td>
+              <td class="col-b"><code>col</code> (fixed)</td>
+            </tr>
+            <tr>
+              <td class="muted">Result</td>
+              <td class="col-a"><code>A[row*K + (bk+tx)]</code></td>
+              <td class="col-b"><code>B[(bk+ty)*N + col]</code></td>
+            </tr>
+            <tr>
+              <td class="muted">Neighbors (<code>tx</code>+1)</td>
+              <td class="col-a">next float ✓</td>
+              <td class="col-b">next float ✓</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="controls">
+        <button id="bk0Btn" type="button" class="btn btn-active">bk = 0</button>
+        <button id="bk4Btn" type="button" class="btn">bk = 4</button>
+        <span class="note" style="margin-left:4px;">M=8, K=8, N=12 · TILE=4 · block (bx=2, by=1)</span>
+        <label class="controls" style="margin-left:auto;">
+          <span>tx</span>
+          <input id="idxTxSlider" type="range" min="0" max="3" value="3" />
+          <span id="idxTxVal" style="font-family:var(--mono); font-weight:700; min-width:12px;">3</span>
+        </label>
+        <label class="controls">
+          <span>ty</span>
+          <input id="idxTySlider" type="range" min="0" max="3" value="1" />
+          <span id="idxTyVal" style="font-family:var(--mono); font-weight:700; min-width:12px;">1</span>
+        </label>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <svg id="idxSvgA" viewBox="0 0 280 215" style="width:100%; height:auto; display:block;" role="img" aria-label="A matrix sliding window"></svg>
+          <div id="lineA" class="mono-line col-a"></div>
+        </div>
+        <div class="panel">
+          <svg id="idxSvgB" viewBox="0 0 320 215" style="width:100%; height:auto; display:block;" role="img" aria-label="B matrix sliding window"></svg>
+          <div id="lineB" class="mono-line col-b"></div>
+        </div>
+      </div>
+
+      <div class="note">Same rule, two directions: A slides right, B slides down. <code>tx</code> is always last → neighbors read side by side.</div>
+    </section>
+
+    <!-- 3. Multiple Blocks Visualizer -->
+    <section class="card">
+      <div class="controls">
+        <div>
+          <h2 style="margin:0; font-size:16px;">3. Multiple Blocks: How (bx, by) &amp; bk Map Across A, B, and C</h2>
+          <div class="note" style="margin-top:2px;">Click any block <code>C(bx, by)</code> below and step <code>bk</code>. <code>by</code> pins A's row strip (slides right →); <code>bx</code> pins B's col strip (slides down ↓).</div>
+        </div>
+        <div class="controls" style="margin-left:auto;">
+          <button id="mbPlayBtn" type="button" class="btn btn-active">▶ Play bk</button>
+          <button data-mbk="0" type="button" class="btn mb-bk btn-active">bk = 0</button>
+          <button data-mbk="32" type="button" class="btn mb-bk">bk = 32</button>
+          <button data-mbk="64" type="button" class="btn mb-bk">bk = 64</button>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="panel">
+          <svg id="mbSvg" viewBox="0 0 460 275" style="width:100%; height:auto; display:block;" role="img" aria-label="Multiple blocks sliding across A and down B"></svg>
+        </div>
+        <div id="mbInfo" class="panel" style="display:flex; flex-direction:column; gap:10px; font-size:13px;"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      function clamp(v, lo, hi) {
+        return Math.max(lo, Math.min(hi, v));
+      }
+
+      // ===== Section 1: Loop animation (independent state) =====
+      let frame = 0; // 0..21 (11 frames x 2 tiles)
+      let tx = 2, ty = 1;
+      let timer = null;
+
+      const prevBtn = document.getElementById("prevBtn");
+      const playBtn = document.getElementById("playBtn");
+      const nextBtn = document.getElementById("nextBtn");
+      const resetBtn = document.getElementById("resetBtn");
+      const txSlider = document.getElementById("txSlider");
+      const tySlider = document.getElementById("tySlider");
+
+      function getLoopState() {
+        const tile = Math.floor(frame / 11);
+        const sub = frame % 11;
+        const bk = tile * 4;
+        let phase = 0, loadedRows = 0, k = 0;
+        if (sub === 0) { phase = 0; loadedRows = 0; }
+        else if (sub <= 4) { phase = 1; loadedRows = sub; }
+        else if (sub === 5) { phase = 2; loadedRows = 4; }
+        else if (sub <= 9) { phase = 3; loadedRows = 4; k = sub - 6; }
+        else { phase = 4; loadedRows = 4; k = 3; }
+        return { tile, bk, sub, phase, loadedRows, k };
+      }
+
+      function renderLoopSvg(st) {
+        const svg = document.getElementById("loopSvg");
+        const cell = 26;
+        const gAx = 18, gAy = 34, gBx = 18, gBy = 178;
+        const sAx = 212, sAy = 34, sBx = 212, sBy = 178;
+        const cx = 424, cy = 104;
+
+        let out = "";
+        out += `<text x="${gAx + 52}" y="22" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">A chunk (bk=${st.bk})</text>`;
+        out += `<text x="${gBx + 52}" y="166" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">B chunk (bk=${st.bk})</text>`;
+        out += `<text x="${sAx + 52}" y="22" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">As[4][4]</text>`;
+        out += `<text x="${sBx + 52}" y="166" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">Bs[4][4]</text>`;
+        out += `<text x="${cx + 52}" y="92" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="700">C (click cell)</text>`;
+
+        for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < 4; c++) {
+            const isSelf = r === ty && c === tx;
+            const loadingRow = st.phase === 1 && r === st.loadedRows - 1;
+            const loaded = r < st.loadedRows;
+
+            const xA = gAx + c * cell, yA = gAy + r * cell;
+            const fillA = loadingRow ? (isSelf ? "var(--warning)" : "var(--chart-1)") : (loaded ? "var(--card)" : "var(--background)");
+            const strokeA = isSelf ? "var(--warning)" : (loadingRow ? "var(--chart-1)" : "var(--border)");
+            out += `<rect x="${xA}" y="${yA}" width="${cell - 2}" height="${cell - 2}" fill="${fillA}" stroke="${strokeA}" stroke-width="${isSelf || loadingRow ? 1.6 : 0.8}" rx="3" />`;
+            out += `<text x="${xA + 12}" y="${yA + 16}" text-anchor="middle" fill="${loadingRow ? "var(--background)" : "var(--muted-foreground)"}" font-size="12" font-family="var(--mono)">A${r},${st.bk + c}</text>`;
+
+            const xB = gBx + c * cell, yB = gBy + r * cell;
+            const fillB = loadingRow ? (isSelf ? "var(--warning)" : "var(--success)") : (loaded ? "var(--card)" : "var(--background)");
+            const strokeB = isSelf ? "var(--warning)" : (loadingRow ? "var(--success)" : "var(--border)");
+            out += `<rect x="${xB}" y="${yB}" width="${cell - 2}" height="${cell - 2}" fill="${fillB}" stroke="${strokeB}" stroke-width="${isSelf || loadingRow ? 1.6 : 0.8}" rx="3" />`;
+            out += `<text x="${xB + 12}" y="${yB + 16}" text-anchor="middle" fill="${loadingRow ? "var(--background)" : "var(--muted-foreground)"}" font-size="12" font-family="var(--mono)">B${st.bk + r},${c}</text>`;
+          }
+        }
+
+        for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < 4; c++) {
+            const loaded = r < st.loadedRows;
+            const isSelf = r === ty && c === tx;
+            const loadingRow = st.phase === 1 && r === st.loadedRows - 1;
+            const label = loaded ? `${c},${r}` : "?";
+
+            let fillA = "var(--background)", strokeA = "var(--border)", txtA = "var(--muted-foreground)";
+            let fillB = "var(--background)", strokeB = "var(--border)", txtB = "var(--muted-foreground)";
+
+            if (loaded) {
+              fillA = loadingRow ? "rgba(56,189,248,0.28)" : "rgba(56,189,248,0.12)";
+              strokeA = isSelf ? "var(--warning)" : "var(--chart-1)";
+              txtA = "var(--foreground)";
+              fillB = loadingRow ? "rgba(52,211,153,0.28)" : "rgba(52,211,153,0.12)";
+              strokeB = isSelf ? "var(--warning)" : "var(--success)";
+              txtB = "var(--foreground)";
+            }
+            if (st.phase === 3) {
+              if (r === ty) fillA = "rgba(56,189,248,0.25)";
+              if (c === tx) fillB = "rgba(52,211,153,0.25)";
+              if (r === ty && c === st.k) { fillA = "var(--warning)"; strokeA = "var(--warning)"; txtA = "var(--background)"; }
+              if (r === st.k && c === tx) { fillB = "var(--warning)"; strokeB = "var(--warning)"; txtB = "var(--background)"; }
+            }
+
+            const xA = sAx + c * cell, yA = sAy + r * cell;
+            const xB = sBx + c * cell, yB = sBy + r * cell;
+            out += `<rect x="${xA}" y="${yA}" width="${cell - 2}" height="${cell - 2}" fill="${fillA}" stroke="${strokeA}" stroke-width="${isSelf ? 1.8 : 1}" rx="3" />`;
+            out += `<text x="${xA + 12}" y="${yA + 16}" text-anchor="middle" fill="${txtA}" font-size="12" font-family="var(--mono)" font-weight="${loaded ? 700 : 400}">${label}</text>`;
+            out += `<rect x="${xB}" y="${yB}" width="${cell - 2}" height="${cell - 2}" fill="${fillB}" stroke="${strokeB}" stroke-width="${isSelf ? 1.8 : 1}" rx="3" />`;
+            out += `<text x="${xB + 12}" y="${yB + 16}" text-anchor="middle" fill="${txtB}" font-size="12" font-family="var(--mono)" font-weight="${loaded ? 700 : 400}">${label}</text>`;
+          }
+        }
+
+        for (let r = 0; r < 4; r++) {
+          for (let c = 0; c < 4; c++) {
+            const isSelf = r === ty && c === tx;
+            const xC = cx + c * cell, yC = cy + r * cell;
+            const fillC = isSelf ? "var(--warning)" : "var(--card)";
+            const strokeC = isSelf ? "var(--warning)" : "var(--border)";
+            out += `<rect data-tx="${c}" data-ty="${r}" class="c-cell" style="cursor:pointer;" x="${xC}" y="${yC}" width="${cell - 2}" height="${cell - 2}" fill="${fillC}" stroke="${strokeC}" stroke-width="${isSelf ? 2 : 0.9}" rx="3" />`;
+            out += `<text data-tx="${c}" data-ty="${r}" class="c-cell" style="cursor:pointer;" x="${xC + 12}" y="${yC + 16}" text-anchor="middle" fill="${isSelf ? "var(--background)" : "var(--muted-foreground)"}" font-size="12" font-family="var(--mono)" font-weight="700">${c},${r}</text>`;
+          }
+        }
+
+        if (st.phase === 1) {
+          const yA = gAy + (st.loadedRows - 1) * cell + 12;
+          const yB = gBy + (st.loadedRows - 1) * cell + 12;
+          out += `<line x1="${gAx + 106}" y1="${yA}" x2="${sAx - 6}" y2="${yA}" stroke="var(--chart-1)" stroke-width="2.5" stroke-dasharray="4 3" />`;
+          out += `<line x1="${gBx + 106}" y1="${yB}" x2="${sBx - 6}" y2="${yB}" stroke="var(--success)" stroke-width="2.5" stroke-dasharray="4 3" />`;
+        } else if (st.phase === 2 || st.phase === 4) {
+          const bx = 368;
+          out += `<line x1="${bx}" y1="28" x2="${bx}" y2="286" stroke="var(--warning)" stroke-width="2.5" stroke-dasharray="6 4" />`;
+          out += `<rect x="${bx - 56}" y="138" width="112" height="24" rx="5" fill="var(--card)" stroke="var(--warning)" stroke-width="1.4" />`;
+          out += `<text x="${bx}" y="154" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">__syncthreads()</text>`;
+        } else if (st.phase === 3) {
+          const axPt = sAx + st.k * cell + 12, ayPt = sAy + ty * cell + 12;
+          const bxPt = sBx + tx * cell + 12, byPt = sBy + st.k * cell + 12;
+          const cxPt = cx + tx * cell + 12, cyPt = cy + ty * cell + 12;
+          out += `<line x1="${axPt}" y1="${ayPt}" x2="${cxPt}" y2="${cyPt}" stroke="var(--chart-1)" stroke-width="2" stroke-dasharray="4 3" />`;
+          out += `<line x1="${bxPt}" y1="${byPt}" x2="${cxPt}" y2="${cyPt}" stroke="var(--success)" stroke-width="2" stroke-dasharray="4 3" />`;
+        }
+
+        svg.innerHTML = out;
+        svg.querySelectorAll(".c-cell").forEach((el) => {
+          el.addEventListener("click", () => {
+            tx = clamp(Number(el.dataset.tx), 0, 3);
+            ty = clamp(Number(el.dataset.ty), 0, 3);
+            txSlider.value = String(tx);
+            tySlider.value = String(ty);
+            renderLoop();
+          });
+        });
+      }
+
+      function renderLoop() {
+        const st = getLoopState();
+        document.getElementById("txVal").textContent = String(tx);
+        document.getElementById("tyVal").textContent = String(ty);
+
+        let status = "";
+        if (st.phase === 0) status = `bk=${st.bk}: shared memory empty — can't multiply yet.`;
+        else if (st.phase === 1) status = `Row ty=${st.loadedRows - 1} copies its 4 values of A and B. (${st.loadedRows * 4}/16 loaded)`;
+        else if (st.phase === 2) status = "Barrier 1: wait until all 16 cells are loaded.";
+        else if (st.phase === 3) status = `k=${st.k}: sum += As[${ty}][${st.k}] × Bs[${st.k}][${tx}]`;
+        else status = "Barrier 2: wait until everyone is done before overwriting.";
+        document.getElementById("statusLine").textContent = status;
+
+        const completedFmas = st.tile * 4 + (st.phase === 3 ? st.k + 1 : (st.phase === 4 ? 4 : 0));
+        const terms = [];
+        for (let t = 0; t < completedFmas; t++) terms.push(`A${ty}${t}·B${t}${tx}`);
+        document.getElementById("sumLine").textContent = "sum = " + (terms.length ? terms.join(" + ") : "0");
+
+        ["lnLoadA", "lnLoadB", "lnSync1", "lnFma", "lnSync2"].forEach((id) => {
+          document.getElementById(id).className = "ln";
+        });
+        if (st.phase === 1) {
+          document.getElementById("lnLoadA").classList.add("ln-load");
+          document.getElementById("lnLoadB").classList.add("ln-load");
+        } else if (st.phase === 2) {
+          document.getElementById("lnSync1").classList.add("ln-sync");
+        } else if (st.phase === 3) {
+          document.getElementById("lnFma").classList.add("ln-fma");
+        } else if (st.phase === 4) {
+          document.getElementById("lnSync2").classList.add("ln-sync");
+        }
+
+        renderLoopSvg(st);
+      }
+
+      function togglePlay() {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+          playBtn.textContent = "▶ Play";
+        } else {
+          playBtn.textContent = "⏸ Pause";
+          timer = setInterval(() => {
+            frame = (frame + 1) % 22;
+            renderLoop();
+          }, 1000);
+        }
+      }
+
+      prevBtn.addEventListener("click", () => { frame = (frame + 21) % 22; renderLoop(); });
+      playBtn.addEventListener("click", togglePlay);
+      nextBtn.addEventListener("click", () => { frame = (frame + 1) % 22; renderLoop(); });
+      resetBtn.addEventListener("click", () => { if (timer) togglePlay(); frame = 0; renderLoop(); });
+      txSlider.addEventListener("input", () => { tx = clamp(Number(txSlider.value), 0, 3); renderLoop(); });
+      tySlider.addEventListener("input", () => { ty = clamp(Number(tySlider.value), 0, 3); renderLoop(); });
+
+      // ===== Section 2: Indexing visual (independent state) =====
+      let idxBk = 0, idxTx = 3, idxTy = 1;
+      const bk0Btn = document.getElementById("bk0Btn");
+      const bk4Btn = document.getElementById("bk4Btn");
+      const idxTxSlider = document.getElementById("idxTxSlider");
+      const idxTySlider = document.getElementById("idxTySlider");
+
+      function renderIndexing() {
+        const M = 8, K = 8, N = 12, T = 4, bx = 2, by = 1;
+        const row = by * T + idxTy;
+        const col = bx * T + idxTx;
+        document.getElementById("idxTxVal").textContent = String(idxTx);
+        document.getElementById("idxTyVal").textContent = String(idxTy);
+        bk0Btn.classList.toggle("btn-active", idxBk === 0);
+        bk4Btn.classList.toggle("btn-active", idxBk === 4);
+
+        // Left SVG: A (8x8), window cols bk..bk+3, rows 4..7
+        const sz = 20, oxA = 44, oyA = 38;
+        let outA = "";
+        outA += `<text x="${oxA + (K * sz) / 2}" y="16" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">A (8×8) · slides right →</text>`;
+        outA += `<text x="${oxA + (idxBk + 2) * sz}" y="31" text-anchor="middle" fill="var(--warning)" font-size="12" font-weight="700">bk=${idxBk}</text>`;
+        for (let r = 0; r < M; r++) {
+          if (r === row) {
+            outA += `<text x="${oxA - 6}" y="${oyA + r * sz + 14}" text-anchor="end" fill="var(--chart-1)" font-size="12" font-family="var(--mono)">r=${row}</text>`;
+          }
+          for (let c = 0; c < K; c++) {
+            const inWin = r >= by * T && r < (by + 1) * T && c >= idxBk && c < idxBk + T;
+            const isSelf = r === row && c === idxBk + idxTx;
+            const inRow = r === row && inWin;
+            let fill = "var(--background)", op = "0.7";
+            if (isSelf) { fill = "var(--warning)"; op = "1"; }
+            else if (inRow) { fill = "var(--chart-1)"; op = "0.75"; }
+            else if (inWin) { fill = "var(--chart-1)"; op = "0.22"; }
+            outA += `<rect x="${oxA + c * sz}" y="${oyA + r * sz}" width="${sz - 2}" height="${sz - 2}" fill="${fill}" opacity="${op}" stroke="var(--border)" stroke-width="0.6" rx="2" />`;
+          }
+        }
+        outA += `<rect x="${oxA + idxBk * sz}" y="${oyA + by * T * sz}" width="${T * sz}" height="${T * sz}" fill="none" stroke="var(--chart-1)" stroke-width="2" />`;
+        document.getElementById("idxSvgA").innerHTML = outA;
+
+        // Right SVG: B (8x12), window rows bk..bk+3, cols 8..11
+        const oxB = 50, oyB = 38;
+        let outB = "";
+        outB += `<text x="${oxB + (N * sz) / 2}" y="16" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">B (8×12) · slides down ↓</text>`;
+        outB += `<text x="${oxB - 6}" y="${oyB + (idxBk + 2) * sz + 4}" text-anchor="end" fill="var(--warning)" font-size="12" font-weight="700">↓bk=${idxBk}</text>`;
+        outB += `<text x="${oxB + col * sz + 9}" y="${oyB + K * sz + 14}" text-anchor="middle" fill="var(--success)" font-size="12" font-family="var(--mono)">c=${col}</text>`;
+        for (let r = 0; r < K; r++) {
+          for (let c = 0; c < N; c++) {
+            const inWin = r >= idxBk && r < idxBk + T && c >= bx * T && c < (bx + 1) * T;
+            const isSelf = r === idxBk + idxTy && c === col;
+            const inRow = r === idxBk + idxTy && inWin;
+            let fill = "var(--background)", op = "0.7";
+            if (isSelf) { fill = "var(--warning)"; op = "1"; }
+            else if (inRow) { fill = "var(--success)"; op = "0.75"; }
+            else if (inWin) { fill = "var(--success)"; op = "0.22"; }
+            outB += `<rect x="${oxB + c * sz}" y="${oyB + r * sz}" width="${sz - 2}" height="${sz - 2}" fill="${fill}" opacity="${op}" stroke="var(--border)" stroke-width="0.6" rx="2" />`;
+          }
+        }
+        outB += `<rect x="${oxB + bx * T * sz}" y="${oyB + idxBk * sz}" width="${T * sz}" height="${T * sz}" fill="none" stroke="var(--success)" stroke-width="2" />`;
+        document.getElementById("idxSvgB").innerHTML = outB;
+
+        const aIdx = row * K + (idxBk + idxTx);
+        const aNeighbors = [0, 1, 2, 3].map((x) => row * K + (idxBk + x)).join(", ");
+        document.getElementById("lineA").textContent = `A[${row}*8 + (${idxBk}+${idxTx})] = A[${aIdx}] · neighbors: ${aNeighbors}`;
+
+        const bIdx = (idxBk + idxTy) * N + col;
+        const bNeighbors = [0, 1, 2, 3].map((x) => (idxBk + idxTy) * N + (bx * T + x)).join(", ");
+        document.getElementById("lineB").textContent = `B[(${idxBk}+${idxTy})*12 + ${col}] = B[${bIdx}] · neighbors: ${bNeighbors}`;
+      }
+
+      bk0Btn.addEventListener("click", () => { idxBk = 0; renderIndexing(); });
+      bk4Btn.addEventListener("click", () => { idxBk = 4; renderIndexing(); });
+      idxTxSlider.addEventListener("input", () => { idxTx = clamp(Number(idxTxSlider.value), 0, 3); renderIndexing(); });
+      idxTySlider.addEventListener("input", () => { idxTy = clamp(Number(idxTySlider.value), 0, 3); renderIndexing(); });
+
+      renderLoop();
+      renderIndexing();
+
+      // ===== Section 3: Multiple Blocks Visualizer =====
+      let mbBx = 1, mbBy = 1, mbBk = 0, mbTimer = null;
+      const mbPlayBtn = document.getElementById("mbPlayBtn");
+
+      function renderMultiBlock() {
+        const bkStep = mbBk / 32; // 0, 1, 2
+        document.querySelectorAll(".mb-bk").forEach((b) => {
+          b.classList.toggle("btn-active", Number(b.dataset.mbk) === mbBk);
+        });
+
+        const svg = document.getElementById("mbSvg");
+        const w = 52, h = 36, gap = 4;
+        // Layout: B (3 rows x 3 cols of 32x32 tiles) at top-right; A (2 rows x 3 cols) at bottom-left; C (2 rows x 3 cols) at bottom-right
+        const ax = 16, ay = 164;
+        const bx0 = 216, by0 = 26;
+        const cx0 = 216, cy0 = 164;
+
+        let out = "";
+        out += `<text x="${ax + (3 * (w + gap)) / 2}" y="${ay - 8}" text-anchor="middle" fill="var(--chart-1)" font-size="12" font-weight="700">A (M×K): bk slides RIGHT →</text>`;
+        out += `<text x="${bx0 + (3 * (w + gap)) / 2}" y="16" text-anchor="middle" fill="var(--success)" font-size="12" font-weight="700">B (K×N): bk slides DOWN ↓</text>`;
+        out += `<text x="${cx0 + (3 * (w + gap)) / 2}" y="${cy0 + 2 * (h + gap) + 18}" text-anchor="middle" fill="var(--foreground)" font-size="12" font-weight="700">C blocks (click any block)</text>`;
+
+        // Draw A tiles (2 rows = by 0..1, 3 cols = bk 0,32,64)
+        for (let r = 0; r < 2; r++) {
+          for (let c = 0; c < 3; c++) {
+            const inStrip = r === mbBy;
+            const active = inStrip && c === bkStep;
+            const x = ax + c * (w + gap), y = ay + r * (h + gap);
+            const fill = active ? "var(--chart-1)" : (inStrip ? "rgba(56,189,248,0.2)" : "var(--background)");
+            const stroke = active ? "var(--warning)" : (inStrip ? "var(--chart-1)" : "var(--border)");
+            out += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${active ? 2 : 1}" />`;
+            out += `<text x="${x + w / 2}" y="${y + 22}" text-anchor="middle" fill="${active ? "var(--background)" : "var(--muted-foreground)"}" font-size="12" font-family="var(--mono)" font-weight="700">bk=${c * 32}</text>`;
+          }
+        }
+
+        // Draw B tiles (3 rows = bk 0,32,64, 3 cols = bx 0..2)
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) {
+            const inStrip = c === mbBx;
+            const active = inStrip && r === bkStep;
+            const x = bx0 + c * (w + gap), y = by0 + r * (h + gap);
+            const fill = active ? "var(--success)" : (inStrip ? "rgba(52,211,153,0.2)" : "var(--background)");
+            const stroke = active ? "var(--warning)" : (inStrip ? "var(--success)" : "var(--border)");
+            out += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${active ? 2 : 1}" />`;
+            out += `<text x="${x + w / 2}" y="${y + 22}" text-anchor="middle" fill="${active ? "var(--background)" : "var(--muted-foreground)"}" font-size="12" font-family="var(--mono)" font-weight="700">bk=${r * 32}</text>`;
+          }
+        }
+
+        // Draw C blocks (2 rows = by 0..1, 3 cols = bx 0..2)
+        for (let r = 0; r < 2; r++) {
+          for (let c = 0; c < 3; c++) {
+            const sel = r === mbBy && c === mbBx;
+            const sameRow = r === mbBy && !sel;
+            const sameCol = c === mbBx && !sel;
+            const x = cx0 + c * (w + gap), y = cy0 + r * (h + gap);
+            let fill = "var(--background)", stroke = "var(--border)";
+            if (sel) { fill = "var(--warning)"; stroke = "var(--warning)"; }
+            else if (sameRow) { fill = "rgba(56,189,248,0.16)"; stroke = "var(--chart-1)"; }
+            else if (sameCol) { fill = "rgba(52,211,153,0.16)"; stroke = "var(--success)"; }
+            out += `<rect data-bx="${c}" data-by="${r}" class="mb-c" style="cursor:pointer;" x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${sel ? 2 : 1}" />`;
+            out += `<text data-bx="${c}" data-by="${r}" class="mb-c" style="cursor:pointer;" x="${x + w / 2}" y="${y + 22}" text-anchor="middle" fill="${sel ? "var(--background)" : "var(--foreground)"}" font-size="12" font-family="var(--mono)" font-weight="700">(${c},${r})</text>`;
+          }
+        }
+
+        // Beams connecting active A & B chunks to selected C block
+        const aX = ax + bkStep * (w + gap) + w;
+        const aY = ay + mbBy * (h + gap) + h / 2;
+        const bX = bx0 + mbBx * (w + gap) + w / 2;
+        const bY = by0 + bkStep * (h + gap) + h;
+        const cX = cx0 + mbBx * (w + gap);
+        const cY = cy0 + mbBy * (h + gap);
+        out += `<line x1="${aX}" y1="${aY}" x2="${cX}" y2="${cY + h / 2}" stroke="var(--chart-1)" stroke-width="2" stroke-dasharray="4 3" />`;
+        out += `<line x1="${bX}" y1="${bY}" x2="${cX + w / 2}" y2="${cY}" stroke="var(--success)" stroke-width="2" stroke-dasharray="4 3" />`;
+        svg.innerHTML = out;
+
+        svg.querySelectorAll(".mb-c").forEach((el) => {
+          el.addEventListener("click", () => {
+            mbBx = Number(el.dataset.bx);
+            mbBy = Number(el.dataset.by);
+            renderMultiBlock();
+          });
+        });
+
+        const rStart = mbBy * 32, cStart = mbBx * 32;
+        document.getElementById("mbInfo").innerHTML = `
+          <div><strong>Selected Block: <code>(bx=${mbBx}, by=${mbBy})</code> at <code>bk=${mbBk}</code></strong></div>
+          <div class="col-a" style="font-family:var(--mono); font-size:12px;">
+            A chunk: rows ${rStart}..${rStart + 31} (fixed by by=${mbBy}), cols ${mbBk}..${mbBk + 31} (bk + tx →)
+          </div>
+          <div class="col-b" style="font-family:var(--mono); font-size:12px;">
+            B chunk: rows ${mbBk}..${mbBk + 31} (bk + ty ↓), cols ${cStart}..${cStart + 31} (fixed by bx=${mbBx})
+          </div>
+          <div class="note">
+            <strong style="color:var(--chart-1);">Same-row blocks</strong> (blue outline, <code>by=${mbBy}</code>) read the <strong>same A row strip</strong> paired with different B columns.<br/>
+            <strong style="color:var(--success);">Same-column blocks</strong> (green outline, <code>bx=${mbBx}</code>) read the <strong>same B column strip</strong> paired with different A rows.
+          </div>
+        `;
+      }
+
+      document.querySelectorAll(".mb-bk").forEach((b) => b.addEventListener("click", () => {
+        mbBk = Number(b.dataset.mbk);
+        renderMultiBlock();
+      }));
+      mbPlayBtn.addEventListener("click", () => {
+        if (mbTimer) {
+          clearInterval(mbTimer);
+          mbTimer = null;
+          mbPlayBtn.textContent = "▶ Play bk";
+        } else {
+          mbPlayBtn.textContent = "⏸ Pause";
+          mbTimer = setInterval(() => {
+            mbBk = (mbBk + 32) % 96;
+            renderMultiBlock();
+          }, 900);
+        }
+      });
+      renderMultiBlock();
+    })();
+  </script>
+</body>
+</html>

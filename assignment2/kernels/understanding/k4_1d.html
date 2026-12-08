@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kernel 4 — 1D Thread Tiling Visualizer</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --card-border: #2c3b52;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --accent: rgba(99, 102, 241, 0.22);
+      --success: #34d399;
+      --warning: #fbbf24;
+      --chart-1: #38bdf8;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px 36px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); }
+    .container { max-width: 1020px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+
+    /* Header */
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    .header h1 { margin: 0 0 3px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; color: var(--muted-foreground); font-size: 12px; }
+
+    .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
+    .ctrl-box {
+      display: inline-flex; align-items: center; gap: 8px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px;
+    }
+    .muted { color: var(--muted-foreground); }
+    input[type="range"] { accent-color: var(--primary); width: 96px; cursor: pointer; }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--content); color: var(--foreground);
+      font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+    }
+    .btn:hover { border-color: var(--primary); }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .btn-sm { padding: 3px 8px; font-size: 12px; font-family: var(--mono); }
+    .btn-ghost { background: transparent; border-color: transparent; color: var(--muted-foreground); }
+    .btn-ghost:hover { border-color: var(--border); color: var(--foreground); }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; white-space: nowrap; }
+    .tab-btn {
+      padding: 7px 13px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      font-family: var(--font); transition: all 150ms ease;
+    }
+    .tab-btn:hover { color: var(--foreground); border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+    /* Stats strip */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 12px;
+    }
+    .stat-val { font-family: var(--mono); font-weight: 700; font-size: 14px; margin-top: 3px; }
+
+    /* Cards & panels */
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .card-head h2 { margin: 0 0 2px; font-size: 15px; font-weight: 700; }
+    .card-head p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+    .box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px;
+    }
+    .code-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 12px; font-family: var(--mono); font-size: 12px;
+      line-height: 1.65; overflow-x: auto;
+    }
+    .hidden { display: none !important; }
+
+    /* Layouts */
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+    .tile-layout { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+    @media (min-width: 820px) { .tile-layout { grid-template-columns: 1.35fr 1fr; } }
+    .comp-layout { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
+    @media (min-width: 860px) { .comp-layout { grid-template-columns: 1fr 1.35fr 0.85fr; } }
+
+    .mat-label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 600; margin-bottom: 6px;
+    }
+
+    /* Interactive cells */
+    .cell {
+      border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); color: var(--muted-foreground);
+      font-family: var(--mono); font-size: 12px; text-align: center;
+      transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease, opacity 160ms ease;
+    }
+    .cell-btn { cursor: pointer; }
+    .cell-btn:hover { border-color: var(--primary); color: var(--foreground); }
+    .cell-pad { padding: 8px 4px; }
+    .cell-sq { height: 34px; display: flex; align-items: center; justify-content: center; }
+    .cell-sm { height: 28px; display: flex; align-items: center; justify-content: center; }
+    .cell-active {
+      background: var(--primary); border-color: var(--primary);
+      color: var(--primary-foreground); font-weight: 700; transform: scale(1.03);
+    }
+    .cell-accent {
+      background: var(--accent); border-color: var(--primary);
+      color: var(--foreground); font-weight: 600;
+    }
+    .cell-col { background: var(--card); border-color: rgba(99, 102, 241, 0.55); color: var(--foreground); }
+    .cell-ready { background: var(--card); border-color: var(--border); color: var(--foreground); }
+    .cell-dim { opacity: 0.42; }
+    .cell-pending { background: transparent; border-style: dashed; opacity: 0.38; }
+
+    .mat-grid { display: grid; gap: 5px; }
+    .overflow-x { overflow-x: auto; }
+    .banner {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 12px; font-family: var(--mono); font-size: 12px;
+    }
+    .reg-item {
+      padding: 6px 9px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); font-family: var(--mono); font-size: 12px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .reg-active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); font-weight: 700; }
+    .reg-held { background: var(--accent); border-color: var(--primary); color: var(--foreground); font-weight: 600; }
+    .counters-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .hdr-cell {
+      font-family: var(--mono); font-size: 12px; color: var(--muted-foreground);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .sub-txt { font-size: 11px; opacity: 0.78; }
+    .divider { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 8px; }
+    .guide-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 12px 14px; font-size: 12px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .guide-box h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--foreground); }
+    .guide-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--muted-foreground); }
+    .guide-list strong, .guide-list .mono { color: var(--foreground); }
+    .mini-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+    .mini-table th, .mini-table td {
+      padding: 5px 8px; border: 1px solid var(--card-border); text-align: left;
+    }
+    .mini-table th { background: var(--card); color: var(--muted-foreground); font-weight: 600; }
+    .pill-hint {
+      font-size: 11px; padding: 2px 7px; border-radius: 999px;
+      background: var(--accent); color: var(--chart-1); border: 1px solid var(--primary);
+    }
+    .cell-coalesce {
+      background: rgba(52, 211, 153, 0.22); border-color: var(--success);
+      color: var(--foreground); font-weight: 600;
+    }
+    .cell-need {
+      background: rgba(251, 191, 36, 0.18); border-color: var(--warning);
+      color: var(--foreground); font-weight: 600;
+    }
+    .step-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .step-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+    .step-pill {
+      padding: 4px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      font-family: var(--font); transition: all 140ms ease;
+    }
+    .step-pill:hover { border-color: var(--primary); color: var(--foreground); }
+    .step-pill.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .step-card {
+      background: var(--card); border: 1px solid var(--card-border);
+      border-left: 3px solid var(--primary); border-radius: 8px;
+      padding: 11px 13px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px;
+    }
+    .step-card-title { font-weight: 700; font-size: 13px; color: var(--foreground); }
+    .step-link {
+      margin-top: 2px; padding-top: 6px; border-top: 1px dashed var(--border);
+      font-size: 12px; color: var(--chart-1);
+    }
+    .step-code {
+      background: var(--background); border: 1px solid var(--card-border);
+      border-radius: 6px; padding: 7px 10px; font-family: var(--mono); font-size: 12px;
+      color: var(--foreground); overflow-x: auto; white-space: pre;
+    }
+    .legend-row { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted-foreground); }
+    .legend-dot {
+      display: inline-block; width: 10px; height: 10px; border-radius: 3px;
+      margin-right: 4px; vertical-align: middle;
+    }
+    .timeline-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .tl-node {
+      flex: 1 1 88px; padding: 7px 8px; border-radius: 7px; font-size: 11px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--background); color: var(--muted-foreground);
+      cursor: pointer; text-align: center; font-family: var(--mono); transition: all 150ms ease;
+    }
+    .tl-node:hover { border-color: var(--primary); color: var(--foreground); }
+    .tl-node.tl-active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .tl-node.tl-done { background: rgba(52, 211, 153, 0.14); border-color: var(--success); color: var(--foreground); }
+    .tl-node.tl-sync.tl-active { background: var(--warning); border-color: var(--warning); color: #0f172a; }
+    .dot-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 6px; }
+    .term-chip {
+      padding: 6px 8px; border-radius: 6px; font-family: var(--mono); font-size: 11.5px;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      text-align: center; transition: all 160ms ease;
+    }
+    .term-chip.term-now { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); font-weight: 700; }
+    .term-chip.term-done { background: rgba(52, 211, 153, 0.16); border-color: var(--success); color: var(--foreground); font-weight: 600; }
+    .qa-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 12px; }
+    .qa-card {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 12px; font-size: 12px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .qa-card h3 { margin: 0; font-size: 13px; font-weight: 700; color: var(--foreground); }
+    .role-split { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+    .role-box {
+      padding: 8px; border-radius: 7px; border: 1px solid var(--card-border);
+      background: var(--card); font-size: 11.5px;
+    }
+    .badge-par {
+      display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;
+      background: rgba(52, 211, 153, 0.18); color: var(--success); border: 1px solid var(--success);
+    }
+    .badge-seq {
+      display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;
+      background: rgba(251, 191, 36, 0.16); color: var(--warning); border: 1px solid var(--warning);
+    }
+    .sm-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; }
+    .sm-blk {
+      padding: 6px 4px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); text-align: center; font-family: var(--mono); font-size: 11px;
+    }
+    .sm-blk.sm-sel { border-color: var(--primary); background: var(--accent); color: var(--foreground); font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <header class="header">
+      <div>
+        <h1>Kernel 4: 1D Thread Tiling Visualizer</h1>
+        <p>Toy rectangular matmul: <span class="mono">A(16&times;8) &times; B(8&times;24) = C(16&times;24)</span>, tile <span class="mono">BM=8, BN=8, BK=4</span></p>
+      </div>
+      <div class="controls-row">
+        <div class="ctrl-box">
+          <span class="muted">TM:</span>
+          <button data-tm="1" class="btn btn-sm tm-btn">1</button>
+          <button data-tm="2" class="btn btn-sm tm-btn">2</button>
+          <button data-tm="4" class="btn btn-sm tm-btn">4</button>
+          <button data-tm="8" class="btn btn-sm tm-btn">8</button>
+        </div>
+        <div class="ctrl-box">
+          <label for="thread-slider" class="muted">Thread <span class="mono">t</span>:</label>
+          <input id="thread-slider" type="range" min="0" max="31" value="13" />
+          <span id="thread-readout" class="mono" style="font-weight:700; min-width:22px; text-align:right;">13</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="tabs" role="tablist">
+      <button data-tab="grid" class="tab-btn">1. Grid &amp; Blocks (<span class="mono">blockIdx</span>)</button>
+      <button data-tab="tile" class="tab-btn">2. 1D Thread &rarr; Tile (<span class="mono">threadIdx.x</span>)</button>
+      <button data-tab="load" class="tab-btn">3. Load Shared Mem (<span class="mono">As, Bs</span>)</button>
+      <button data-tab="compute" class="tab-btn">4. Inner Loop &amp; Reuse (<span class="mono">k = 0..BK-1</span>)</button>
+      <button data-tab="lifecycle" class="tab-btn">5. End-to-End Lifecycle (1 Element)</button>
+    </nav>
+
+    <!-- Live Formula Summary Strip -->
+    <section class="stats">
+      <div class="stat-card">
+        <div class="muted">Threads / Block (<span class="mono">NT</span>)</div>
+        <div id="stat-nt" class="stat-val">32</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Selected Block</div>
+        <div id="stat-block" class="stat-val">(bx=1, by=0)</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Thread <span class="mono">t</span> Owns</div>
+        <div id="stat-owns" class="stat-val">rows 2..3, col 5</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">SMEM Reads / FMA</div>
+        <div id="stat-ratio" class="stat-val">1.50 (vs 2.00)</div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 1: GRID & BLOCKS ================= -->
+    <section id="panel-grid" class="tab-panel card">
+      <div class="card-head">
+        <div>
+          <h2>How <span class="mono">blockIdx.x</span> and <span class="mono">blockIdx.y</span> Partition Rectangular Matrices</h2>
+          <p>Click any block in <span class="mono">C</span> or animate <span class="mono">bk</span> to see which chunks of <span class="mono">A</span> and <span class="mono">B</span> it multiplies.</p>
+        </div>
+        <div class="controls-row">
+          <button id="grid-bk-toggle" class="btn btn-primary">Step bk: <span id="grid-bk-label" class="mono" style="margin-left:4px;">0</span> / 8</button>
+          <button id="grid-play" class="btn">Play</button>
+        </div>
+      </div>
+
+      <div class="grid-3">
+        <div>
+          <div class="mat-label"><span>Matrix A (<span class="mono">M&times;K = 16&times;8</span>)</span><span class="mono muted">BM&times;BK</span></div>
+          <div id="grid-A" class="box mat-grid" style="grid-template-columns: repeat(2, 1fr);"></div>
+        </div>
+        <div>
+          <div class="mat-label"><span>Matrix B (<span class="mono">K&times;N = 8&times;24</span>)</span><span class="mono muted">BK&times;BN</span></div>
+          <div id="grid-B" class="box mat-grid" style="grid-template-columns: repeat(3, 1fr);"></div>
+        </div>
+        <div>
+          <div class="mat-label"><span>Output C (<span class="mono">M&times;N = 16&times;24</span>)</span><span class="mono muted">grid: (N/BN, M/BM)</span></div>
+          <div id="grid-C" class="box mat-grid" style="grid-template-columns: repeat(3, 1fr);"></div>
+        </div>
+      </div>
+
+      <div id="grid-explain" class="code-box"></div>
+    </section>
+
+    <!-- ================= TAB 2: 1D THREAD -> TILE ================= -->
+    <section id="panel-tile" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>Mapping 1D <span class="mono">threadIdx.x</span> to <span class="mono">TM</span> Vertical Elements in the <span class="mono">8&times;8</span> Tile</h2>
+          <p>Click any cell to inspect its owning thread <span class="mono">t</span>. Adjacent threads sit side-by-side along columns (coalesced!). </p>
+        </div>
+        <button id="tile-play" class="btn btn-primary">Animate Threads</button>
+      </div>
+
+      <div class="tile-layout">
+        <div class="overflow-x">
+          <div id="tile-grid" class="box" style="display:inline-grid; gap:4px;"></div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          <div class="code-box">
+            <div style="font-family:var(--font); font-weight:700; font-size:13px; margin-bottom:6px;">
+              Index Arithmetic for <span id="tile-t-title" class="mono" style="color:var(--chart-1);">t = 13</span>
+            </div>
+            <div id="tile-math"></div>
+          </div>
+          <div class="box" style="font-size:12px;">
+            <div style="font-weight:700; margin-bottom:4px;">Why <span class="mono">col = t % BN</span> (not <span class="mono">t / BM</span>)?</div>
+            <div class="muted">
+              Threads <span class="mono">t = 0, 1, 2, ..., 7</span> have consecutive <span class="mono">col = 0..7</span> in the same row group. When reading <span class="mono">Bs[k][col]</span> or writing <span class="mono">C[row * N + col]</span>, neighbouring warp lanes access adjacent memory addresses (coalesced).
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: SHARED MEMORY LOADING ================= -->
+    <section id="panel-load" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>Cooperative Loading into <span class="mono">As[BM][BK]</span> and <span class="mono">Bs[BK][BN]</span></h2>
+          <p><span class="mono">As</span> and <span class="mono">Bs</span> each hold <span class="mono">32</span> floats while block size is <span class="mono">NT = BM*BN/TM</span>. Toggle <span class="mono">TM = 1, 2, 4, 8</span> above to watch load rounds change!</p>
+        </div>
+        <div class="controls-row">
+          <button id="load-step" class="btn btn-primary">Next Round</button>
+          <button id="load-play" class="btn">Play</button>
+        </div>
+      </div>
+
+      <div id="load-round-banner" class="banner"></div>
+
+      <div class="grid-2">
+        <div>
+          <div class="mat-label"><span><span class="mono">As[8][4]</span> (32 floats)</span><span class="mono muted">a_row = idx/BK, a_col = idx%BK</span></div>
+          <div id="load-As" class="box overflow-x"></div>
+        </div>
+        <div>
+          <div class="mat-label"><span><span class="mono">Bs[4][8]</span> (32 floats)</span><span class="mono muted">b_row = idx/BN, b_col = idx%BN</span></div>
+          <div id="load-Bs" class="box overflow-x"></div>
+        </div>
+      </div>
+
+      <div id="load-explain" class="code-box"></div>
+
+      <!-- Progressive 7-Step Chain Walkthrough (synced live with TM, t, block, As & Bs) -->
+      <div class="guide-box">
+        <div class="step-bar">
+          <div>
+            <h3>Step-by-Step Breakdown: How Shared-Memory Loading Works (Steps 1&ndash;7)</h3>
+            <div class="muted" style="font-size:12px; margin-top:2px;">Each step builds on the previous one and live-updates with your selected <span class="mono">TM</span>, thread <span class="mono">t</span>, and block <span class="mono">(bx, by)</span>.</div>
+          </div>
+          <div class="controls-row">
+            <button id="load-step-prev" class="btn btn-sm">&larr; Prev</button>
+            <button id="load-step-next" class="btn btn-sm btn-primary">Next &rarr;</button>
+            <button id="load-step-all" class="btn btn-sm">Show All 7</button>
+          </div>
+        </div>
+        <div id="load-step-pills" class="step-pills"></div>
+        <div id="load-step-legend" class="legend-row"></div>
+        <div id="load-step-body" style="display:flex; flex-direction:column; gap:10px;"></div>
+      </div>
+
+      <!-- Concise Strided Loop Guide -->
+      <div class="guide-box">
+        <h3>How the strided <span class="mono">for</span> loop works: <span class="mono" style="color:var(--chart-1);">for (int idx = t; idx &lt; TOTAL; idx += NT)</span></h3>
+        <ul class="guide-list">
+          <li><span class="mono">idx = t</span> &mdash; Every thread starts at the slot matching its own ID (<span class="mono">0..NT-1</span>).</li>
+          <li><span class="mono">idx &lt; TOTAL</span> &mdash; Stop once past the last slot (<span class="mono">TOTAL - 1</span>).</li>
+          <li><span class="mono">idx += NT</span> &mdash; Jump forward by the block size (<span class="mono">NT</span>) to claim the next unclaimed wave.</li>
+        </ul>
+
+        <div>
+          <div class="muted" style="margin-bottom:5px;">Tiny example (<span class="mono">NT = 4</span> threads, <span class="mono">TOTAL = 10</span> slots) &mdash; all 4 threads run each pass together:</div>
+          <div class="overflow-x">
+            <table class="mini-table">
+              <thead>
+                <tr><th>Thread</th><th>Pass 1 (<span class="mono">idx = t</span>)</th><th>Pass 2 (<span class="mono">+4</span>)</th><th>Pass 3 (<span class="mono">+4</span>)</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>t = 0</td><td>slot 0</td><td>slot 4</td><td>slot 8</td></tr>
+                <tr><td>t = 1</td><td>slot 1</td><td>slot 5</td><td>slot 9</td></tr>
+                <tr><td>t = 2</td><td>slot 2</td><td>slot 6</td><td class="muted">10 &rarr; stop</td></tr>
+                <tr><td>t = 3</td><td>slot 3</td><td>slot 7</td><td class="muted">11 &rarr; stop</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <ul class="guide-list">
+          <li><strong>All 3 cases on toy <span class="mono">As</span> (<span class="mono">TOTAL = 32</span>):</strong> <span class="mono">TM=4</span> (<span class="mono">NT=16</span>) &rarr; 2 passes; <span class="mono">TM=8</span> (<span class="mono">NT=8</span>) &rarr; 4 passes; <span class="mono">TM=2</span> (<span class="mono">NT=32</span>) &rarr; 1 pass; <span class="mono">TM=1</span> (<span class="mono">NT=64</span>) &rarr; threads <span class="mono">32..63</span> fail <span class="mono">idx &lt; 32</span> and do 0 passes.</li>
+          <li><strong>Why jump by <span class="mono">NT</span> instead of contiguous chunks?</strong> Jumping by <span class="mono">NT</span> makes neighbouring threads <span class="mono">0, 1, 2, 3</span> read adjacent slots <span class="mono">0, 1, 2, 3</span> together (<strong>coalesced</strong>), instead of strided gaps <span class="mono">0, 2, 4, 6</span>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: COMPUTE LOOP & REUSE ================= -->
+    <section id="panel-compute" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>Inner Loop Animation: Why Register Reuse Cuts Shared-Memory Traffic</h2>
+          <p>Thread <span class="mono">t</span> loads <span class="mono">b_val = Bs[k][col]</span> <strong>once</strong>, then multiplies it with <span class="mono">TM</span> values from <span class="mono">As</span>.</p>
+        </div>
+        <div class="controls-row">
+          <button id="comp-step" class="btn btn-primary">Step</button>
+          <button id="comp-play" class="btn">Play</button>
+          <button id="comp-reset" class="btn">Reset</button>
+        </div>
+      </div>
+
+      <div id="comp-status" class="banner"></div>
+
+      <div class="comp-layout">
+        <div>
+          <div class="mat-label"><span><span class="mono">As[8][4]</span> &mdash; reads <span class="mono">TM</span> values</span></div>
+          <div id="comp-As" class="box overflow-x"></div>
+        </div>
+        <div>
+          <div class="mat-label"><span><span class="mono">Bs[4][8]</span> &mdash; reads <strong>1</strong> value into <span class="mono">b_val</span></span></div>
+          <div id="comp-Bs" class="box overflow-x"></div>
+        </div>
+        <div>
+          <div class="mat-label"><span>Thread <span class="mono">t</span> Registers</span></div>
+          <div id="comp-regs" class="box" style="display:flex; flex-direction:column; gap:7px;"></div>
+        </div>
+      </div>
+
+      <div class="counters-3">
+        <div class="box">
+          <div class="muted" style="font-size:12px;">SMEM Reads (so far)</div>
+          <div id="comp-reads" class="stat-val">0</div>
+        </div>
+        <div class="box">
+          <div class="muted" style="font-size:12px;">FMAs Done (so far)</div>
+          <div id="comp-fmas" class="stat-val">0</div>
+        </div>
+        <div class="box">
+          <div class="muted" style="font-size:12px;">Reads / FMA</div>
+          <div id="comp-ratio" class="stat-val">&mdash;</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: END-TO-END LIFECYCLE (Q&A VISUALS) ================= -->
+    <section id="panel-lifecycle" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>End-to-End Lifecycle of One Output Element &amp; Lockstep <span class="mono">bk</span> Execution</h2>
+          <p>Follow <span id="lc-target-lbl" class="mono" style="color:var(--chart-1); font-weight:700;">C[2, 13]</span> across all 6 parallel blocks, both <span class="mono">bk</span> chunks, <span class="mono">__syncthreads()</span> barriers, and writeback.</p>
+        </div>
+        <div class="controls-row">
+          <button id="lc-step" class="btn btn-primary">Next Stage</button>
+          <button id="lc-play" class="btn">Play</button>
+          <button id="lc-reset" class="btn">Reset</button>
+        </div>
+      </div>
+
+      <!-- 9-stage clickable lockstep timeline -->
+      <div class="box" style="display:flex; flex-direction:column; gap:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:12px;">
+          <strong>Lockstep Timeline (every thread in the block runs <span class="mono">sgemm</span> together):</strong>
+          <span class="muted">Click any stage to jump</span>
+        </div>
+        <div id="lc-timeline" class="timeline-row"></div>
+        <div id="lc-stage-detail" class="code-box"></div>
+      </div>
+
+      <!-- Growing 8-term dot product for C[row, col] -->
+      <div class="box" style="display:flex; flex-direction:column; gap:8px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; font-size:12px;">
+          <strong id="lc-dot-title">8-Term Dot Product for C[2, 13] (acc[0])</strong>
+          <span class="muted">Chunk 1 (<span class="mono">bk=0</span>): terms 0..3 &nbsp;|&nbsp; Chunk 2 (<span class="mono">bk=4</span>): terms 4..7</span>
+        </div>
+        <div id="lc-terms" class="dot-terms"></div>
+      </div>
+
+      <!-- 3 Q&A Visual Concept Cards -->
+      <div class="qa-grid">
+        <!-- Card A: Who decides what -->
+        <div class="qa-card">
+          <h3>1. Who Decides Which Tile vs Which Cell?</h3>
+          <div id="lc-who-box" style="display:flex; flex-direction:column; gap:6px;"></div>
+        </div>
+
+        <!-- Card B: Load Role vs Compute Role (TM catch) -->
+        <div class="qa-card">
+          <h3>2. Load Role &ne; Compute Role (The <span class="mono">TM</span> Catch)</h3>
+          <div id="lc-role-box"></div>
+        </div>
+
+        <!-- Card C: Parallel vs Sequential -->
+        <div class="qa-card">
+          <h3>3. What Runs in Parallel vs Sequentially?</h3>
+          <div id="lc-par-box" style="display:flex; flex-direction:column; gap:7px;"></div>
+        </div>
+      </div>
+
+      <!-- Mental Model Check (Q&A) -->
+      <div class="guide-box">
+        <h3>Mental Model Check (Q&amp;A): Chunk-by-Chunk Execution</h3>
+        <div class="box" style="font-size:12px; border-left:3px solid var(--chart-1);">
+          <div style="font-weight:700; color:var(--chart-1); margin-bottom:4px;">Question:</div>
+          <div class="muted" style="line-height:1.55;">
+            &ldquo;So <span class="mono">sgemm</span> technically does the calculation chunk by chunk for a particular output tile. Within each chunk we have 32 threads, each one has to first copy all the elements into SMEM. After that, for each chunk we loop through cols of <span class="mono">As</span> and rows of <span class="mono">Bs</span> from shared memory for each thread. Is this correct?&rdquo;
+          </div>
+        </div>
+        <div class="step-card" style="border-left-color:var(--success);">
+          <div class="step-card-title">Answer: Yes &mdash; 95% spot-on (with 1 small precision fix on step 2)</div>
+          <ul class="guide-list">
+            <li><strong style="color:var(--success);">1. Chunk by chunk per output tile &mdash; Correct:</strong> Each block owns one <span class="mono">BM &times; BN</span> tile of <span class="mono">C</span> and walks along <span class="mono">K</span> in chunks of <span class="mono">BK</span> (<span class="mono">bk = 0, BK, 2*BK, ...</span>).</li>
+            <li><strong style="color:var(--warning);">2. Copying into shared memory &mdash; Small fix:</strong> A block has <span class="mono">NT = BM * BN / TM</span> threads (<span class="mono">32</span> in the toy; <span class="mono">512</span> in the real <span class="mono">64&times;64, TM=8</span> launch). Each thread does <strong>not</strong> copy <em>all</em> elements&mdash;the <span class="mono">NT</span> threads <strong>split the work</strong> so <em>together</em> they copy all of <span class="mono">As</span> and <span class="mono">Bs</span> into SMEM, then wait at <span class="mono">__syncthreads()</span>.</li>
+            <li><strong style="color:var(--success);">3. Inner <span class="mono">k</span> loop &mdash; Correct:</strong> Each thread loops <span class="mono">k = 0 .. BK - 1</span>, walking across the <strong>columns</strong> of <span class="mono">As</span> (<span class="mono">As[row_base + m][k]</span>) and down the <strong>rows</strong> of <span class="mono">Bs</span> (<span class="mono">Bs[k][col]</span>), reusing <span class="mono">Bs[k][col]</span> across its <span class="mono">TM</span> rows (<span class="mono">m = 0 .. TM - 1</span>).</li>
+          </ul>
+          <div class="step-link">Then <span class="mono">__syncthreads()</span> again before moving to the next <span class="mono">bk</span> chunk; once all chunks finish, write <span class="mono">acc[0..TM-1]</span> to <span class="mono">C</span>.</div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const M = 16, N = 24, K = 8;
+    const BM = 8, BN = 8, BK = 4;
+
+    const state = {
+      tab: 'grid',
+      TM: 2,
+      t: 13,
+      bx: 1,
+      by: 0,
+      gridBk: 0,
+      loadRound: 1,   // 0 = before load (empty), 1..maxRounds = active round
+      loadGuideStep: 1,  // 1..7 progressive walkthrough step
+      loadShowAll: false,
+      compK: 0,
+      compM: -1,
+      lcStage: 0,        // 0..8 end-to-end lifecycle stage
+      timers: { grid: null, tile: null, load: null, comp: null, lc: null }
+    };
+
+    const NT = () => (BM * BN) / state.TM;
+    const tCol = (t) => t % BN;
+    const tRowBase = (t) => Math.floor(t / BN) * state.TM;
+
+    function stopAllTimers() {
+      Object.keys(state.timers).forEach(k => {
+        if (state.timers[k]) { clearInterval(state.timers[k]); state.timers[k] = null; }
+      });
+      document.getElementById('grid-play').textContent = 'Play';
+      document.getElementById('tile-play').textContent = 'Animate Threads';
+      document.getElementById('load-play').textContent = 'Play';
+      document.getElementById('comp-play').textContent = 'Play';
+      document.getElementById('lc-play').textContent = 'Play';
+    }
+
+    function updateHeaderStats() {
+      const nt = NT();
+      if (state.t >= nt) state.t = nt - 1;
+      const slider = document.getElementById('thread-slider');
+      slider.max = nt - 1;
+      slider.value = state.t;
+      document.getElementById('thread-readout').textContent = state.t;
+
+      document.querySelectorAll('.tm-btn').forEach(btn => {
+        const active = Number(btn.dataset.tm) === state.TM;
+        btn.className = 'btn btn-sm tm-btn ' + (active ? 'btn-primary' : 'btn-ghost');
+      });
+
+      const rb = tRowBase(state.t);
+      const col = tCol(state.t);
+      document.getElementById('stat-nt').textContent = nt < 32
+        ? `${nt} (1 partial warp: ${nt}/32 lanes)`
+        : `${nt} (${nt / 32} ${nt === 32 ? 'warp' : 'warps'})`;
+      document.getElementById('stat-block').textContent = `(bx=${state.bx}, by=${state.by})`;
+      document.getElementById('stat-owns').textContent = state.TM === 1
+        ? `row ${rb}, col ${col}`
+        : `rows ${rb}..${rb + state.TM - 1}, col ${col}`;
+      document.getElementById('stat-ratio').textContent = `${(1 + 1 / state.TM).toFixed(2)} (vs 2.00)`;
+    }
+
+    function setTab(tab) {
+      stopAllTimers();
+      state.tab = tab;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+      document.querySelectorAll('.tab-panel').forEach(p => {
+        p.classList.toggle('hidden', p.id !== `panel-${tab}`);
+      });
+      renderAll();
+    }
+
+    function renderGridTab() {
+      const bkIdx = state.gridBk / BK;
+      document.getElementById('grid-bk-label').textContent = state.gridBk;
+
+      const gridA = document.getElementById('grid-A');
+      gridA.innerHTML = '';
+      for (let r = 0; r < M / BM; r++) {
+        for (let c = 0; c < K / BK; c++) {
+          const isRowStrip = r === state.by;
+          const isActive = isRowStrip && c === bkIdx;
+          const div = document.createElement('div');
+          div.className = 'cell cell-pad ' + (isActive ? 'cell-active' : isRowStrip ? 'cell-accent' : 'cell-dim');
+          div.innerHTML = `<div>A[${r*BM}..${(r+1)*BM-1}]</div><div class="sub-txt">k=${c*BK}..${(c+1)*BK-1}</div>`;
+          gridA.appendChild(div);
+        }
+      }
+
+      const gridB = document.getElementById('grid-B');
+      gridB.innerHTML = '';
+      for (let r = 0; r < K / BK; r++) {
+        for (let c = 0; c < N / BN; c++) {
+          const isColStrip = c === state.bx;
+          const isActive = isColStrip && r === bkIdx;
+          const div = document.createElement('div');
+          div.className = 'cell cell-pad ' + (isActive ? 'cell-active' : isColStrip ? 'cell-accent' : 'cell-dim');
+          div.innerHTML = `<div>k=${r*BK}..${(r+1)*BK-1}</div><div class="sub-txt">c=${c*BN}..${(c+1)*BN-1}</div>`;
+          gridB.appendChild(div);
+        }
+      }
+
+      const gridC = document.getElementById('grid-C');
+      gridC.innerHTML = '';
+      for (let by = 0; by < M / BM; by++) {
+        for (let bx = 0; bx < N / BN; bx++) {
+          const active = bx === state.bx && by === state.by;
+          const btn = document.createElement('button');
+          btn.className = 'cell cell-pad cell-btn ' + (active ? 'cell-active' : 'cell-ready');
+          btn.innerHTML = `<div>(${bx},${by})</div><div class="sub-txt">r:${by*BM}..${(by+1)*BM-1}</div>`;
+          btn.onclick = () => { state.bx = bx; state.by = by; renderAll(); };
+          gridC.appendChild(btn);
+        }
+      }
+
+      const br = state.by * BM, bc = state.bx * BN;
+      document.getElementById('grid-explain').innerHTML = `
+        <div><span class="muted">// Launch:</span> grid = (N/BN, M/BM) = (${N/BN}, ${M/BM}),  block = (BM*BN/TM) = (${NT()})</div>
+        <div><span class="muted">// Block (blockIdx.x=${state.bx}, blockIdx.y=${state.by}):</span></div>
+        <div>block_row = blockIdx.y * BM = ${state.by} * ${BM} = <strong>${br}</strong>  &rarr; owns C rows [${br}..${br+BM-1}]</div>
+        <div>block_col = blockIdx.x * BN = ${state.bx} * ${BN} = <strong>${bc}</strong>  &rarr; owns C cols [${bc}..${bc+BN-1}]</div>
+        <div><span class="muted">// Current K-step bk=${state.gridBk}:</span> loads A[${br}..${br+BM-1}, ${state.gridBk}..${state.gridBk+BK-1}] &times; B[${state.gridBk}..${state.gridBk+BK-1}, ${bc}..${bc+BN-1}]</div>
+      `;
+    }
+
+    function renderTileTab() {
+      const grid = document.getElementById('tile-grid');
+      grid.style.gridTemplateColumns = `28px repeat(${BN}, minmax(36px, 1fr))`;
+      grid.innerHTML = '';
+
+      const corner = document.createElement('div');
+      corner.className = 'hdr-cell';
+      corner.textContent = 'r\\c';
+      grid.appendChild(corner);
+
+      for (let c = 0; c < BN; c++) {
+        const hdr = document.createElement('div');
+        hdr.className = 'hdr-cell';
+        hdr.textContent = c;
+        grid.appendChild(hdr);
+      }
+
+      const selRowBase = tRowBase(state.t);
+      const selCol = tCol(state.t);
+      const selWarp = Math.floor(state.t / 32);
+
+      for (let r = 0; r < BM; r++) {
+        const rhdr = document.createElement('div');
+        rhdr.className = 'hdr-cell';
+        rhdr.textContent = r;
+        grid.appendChild(rhdr);
+
+        for (let c = 0; c < BN; c++) {
+          const ownerT = Math.floor(r / state.TM) * BN + c;
+          const isSelected = ownerT === state.t;
+          const isSameGroup = Math.floor(r / state.TM) === Math.floor(selRowBase / state.TM);
+          const isSameCol = c === selCol;
+          const btn = document.createElement('button');
+          btn.className = 'cell cell-sq cell-btn ' + (
+            isSelected ? 'cell-active' : isSameGroup ? 'cell-accent' : isSameCol ? 'cell-col' : ''
+          );
+          btn.textContent = `t${ownerT}`;
+          btn.title = `Tile (${r}, ${c}) owned by thread ${ownerT} (acc[${r % state.TM}])`;
+          btn.onclick = () => { state.t = ownerT; renderAll(); };
+          grid.appendChild(btn);
+        }
+      }
+
+      document.getElementById('tile-t-title').textContent = `t = ${state.t}`;
+      const br = state.by * BM, bc = state.bx * BN;
+      let accLines = '';
+      for (let m = 0; m < state.TM; m++) {
+        const localR = selRowBase + m;
+        accLines += `<div>acc[${m}] &rarr; tile(${localR}, ${selCol}) &rarr; global C[${br + localR}, ${bc + selCol}]</div>`;
+      }
+      document.getElementById('tile-math').innerHTML = `
+        <div>col      = t % BN        = ${state.t} % ${BN} = <strong>${selCol}</strong></div>
+        <div>row_base = (t / BN) * TM = floor(${state.t}/${BN}) * ${state.TM} = ${Math.floor(state.t/BN)} * ${state.TM} = <strong>${selRowBase}</strong></div>
+        <div>warp = t / 32 = <strong>${selWarp}</strong>,  lane = t % 32 = <strong>${state.t % 32}</strong></div>
+        <div class="divider">${accLines}</div>
+      `;
+    }
+
+    function renderLoadTab() {
+      const nt = NT();
+      const totalA = BM * BK;
+      const totalB = BK * BN;
+      const maxRounds = Math.max(Math.ceil(totalA / nt), Math.ceil(totalB / nt));
+      if (state.loadRound > maxRounds) state.loadRound = 1;
+
+      const isEmpty = state.loadRound === 0;
+      const curIdxRound = state.loadRound - 1; // 0-based round index when state.loadRound >= 1
+      const roundStart = curIdxRound * nt;
+      const roundEnd = Math.min(totalA, roundStart + nt) - 1;
+      const hint = maxRounds === 1
+        ? `<span class="pill-hint">1 pass fills all 32 &mdash; try TM = 4 or 8 for multi-round</span>`
+        : '';
+
+      document.getElementById('load-round-banner').innerHTML = `
+        <span>Loop: <strong>for (int idx = t; idx &lt; ${totalA}; idx += ${nt})</strong></span>
+        <span>${
+          isEmpty
+            ? `<strong>Before load (empty SMEM)</strong> &mdash; ${maxRounds} ${maxRounds === 1 ? 'round' : 'rounds'} needed`
+            : `Round <strong>${state.loadRound} / ${maxRounds}</strong> (indices ${roundStart}..${roundEnd})`
+        }</span>
+        ${hint}
+      `;
+
+      const loadAs = document.getElementById('load-As');
+      loadAs.innerHTML = '';
+      const gridA = document.createElement('div');
+      gridA.className = 'mat-grid';
+      gridA.style.gridTemplateColumns = `repeat(${BK}, minmax(52px, 1fr))`;
+
+      // Context for step-guided highlights on As & Bs
+      const guideStep = state.loadShowAll ? 0 : state.loadGuideStep;
+      const showFlatIdx = guideStep === 2;
+      const activeT = state.t < totalA ? state.t : 0;
+      const groupStart = Math.floor(activeT / 4) * 4;
+      const groupEnd = Math.min(groupStart + 3, Math.min(nt, totalA) - 1);
+      const rb = tRowBase(state.t);
+      const col = tCol(state.t);
+
+      for (let r = 0; r < BM; r++) {
+        for (let c = 0; c < BK; c++) {
+          const idx = r * BK + c;
+          const loaderT = idx % nt;
+          const idxRound = Math.floor(idx / nt);
+          const isMyThread = loaderT === state.t;
+          const isCurRound = !isEmpty && idxRound === curIdxRound;
+          const isLoaded = !isEmpty && idxRound <= curIdxRound;
+          const isCoalesceNbr = guideStep === 6 && idxRound === Math.max(0, curIdxRound) && loaderT >= groupStart && loaderT <= groupEnd;
+          const isComputeNeed = guideStep === 7 && r >= rb && r < rb + state.TM;
+
+          let cls = 'cell cell-pad cell-btn ';
+          if (guideStep === 6) {
+            cls += isMyThread && isCoalesceNbr ? 'cell-active' : isCoalesceNbr ? 'cell-coalesce' : 'cell-dim';
+          } else if (guideStep === 7) {
+            cls += isMyThread ? 'cell-active' : isComputeNeed ? 'cell-need' : 'cell-dim';
+          } else if (guideStep === 3) {
+            cls += isMyThread ? 'cell-active' : isLoaded ? 'cell-ready' : 'cell-dim';
+          } else {
+            cls += isMyThread && isCurRound ? 'cell-active'
+              : isMyThread && isLoaded ? 'cell-accent'
+              : isCurRound ? 'cell-ready'
+              : isLoaded ? 'cell-dim'
+              : 'cell-pending';
+          }
+
+          const cell = document.createElement('button');
+          cell.className = cls;
+          cell.innerHTML = showFlatIdx
+            ? `<div>idx=${idx}</div><div class="sub-txt">[${r},${c}]</div>`
+            : `<div>t${loaderT}</div><div class="sub-txt">[${r},${c}]</div>`;
+          cell.title = `As[${r}][${c}] (idx=${idx}) loaded by thread t=${loaderT} in Round ${idxRound + 1}`;
+          cell.onclick = () => { state.t = loaderT; renderAll(); };
+          gridA.appendChild(cell);
+        }
+      }
+      loadAs.appendChild(gridA);
+
+      const loadBs = document.getElementById('load-Bs');
+      loadBs.innerHTML = '';
+      const gridB = document.createElement('div');
+      gridB.className = 'mat-grid';
+      gridB.style.gridTemplateColumns = `repeat(${BN}, minmax(40px, 1fr))`;
+      for (let r = 0; r < BK; r++) {
+        for (let c = 0; c < BN; c++) {
+          const idx = r * BN + c;
+          const loaderT = idx % nt;
+          const idxRound = Math.floor(idx / nt);
+          const isMyThread = loaderT === state.t;
+          const isCurRound = !isEmpty && idxRound === curIdxRound;
+          const isLoaded = !isEmpty && idxRound <= curIdxRound;
+          const isCoalesceNbr = guideStep === 6 && idxRound === Math.max(0, curIdxRound) && loaderT >= groupStart && loaderT <= groupEnd;
+          const isComputeNeed = guideStep === 7 && c === col;
+
+          let cls = 'cell cell-pad cell-btn ';
+          if (guideStep === 6) {
+            cls += isMyThread && isCoalesceNbr ? 'cell-active' : isCoalesceNbr ? 'cell-coalesce' : 'cell-dim';
+          } else if (guideStep === 7) {
+            cls += isMyThread ? 'cell-active' : isComputeNeed ? 'cell-need' : 'cell-dim';
+          } else if (guideStep === 3) {
+            cls += isMyThread ? 'cell-active' : isLoaded ? 'cell-ready' : 'cell-dim';
+          } else {
+            cls += isMyThread && isCurRound ? 'cell-active'
+              : isMyThread && isLoaded ? 'cell-accent'
+              : isCurRound ? 'cell-ready'
+              : isLoaded ? 'cell-dim'
+              : 'cell-pending';
+          }
+
+          const cell = document.createElement('button');
+          cell.className = cls;
+          cell.innerHTML = showFlatIdx
+            ? `<div>idx=${idx}</div><div class="sub-txt">[${r},${c}]</div>`
+            : `<div>t${loaderT}</div><div class="sub-txt">[${r},${c}]</div>`;
+          cell.title = `Bs[${r}][${c}] (idx=${idx}) loaded by thread t=${loaderT} in Round ${idxRound + 1}`;
+          cell.onclick = () => { state.t = loaderT; renderAll(); };
+          gridB.appendChild(cell);
+        }
+      }
+      loadBs.appendChild(gridB);
+
+      const explain = document.getElementById('load-explain');
+      if (isEmpty) {
+        explain.innerHTML = `
+          <div>Ready to load the next <strong>BK = ${BK}</strong> chunk into shared memory (<span class="muted">As</span> and <span class="muted">Bs</span> are empty).</div>
+          <div class="muted">Click <strong>Next Round</strong> or <strong>Play</strong> to watch threads t = 0..${Math.min(nt, totalA) - 1} fill slots in waves of NT = ${nt}.</div>
+        `;
+      } else {
+        const myIdx = curIdxRound * nt + state.t;
+        if (myIdx < totalA) {
+          const ar = Math.floor(myIdx / BK), ac = myIdx % BK;
+          const br = Math.floor(myIdx / BN), bc = myIdx % BN;
+          explain.innerHTML = `
+            <div>Thread <strong>t = ${state.t}</strong> in Round ${state.loadRound} (idx = ${myIdx}):</div>
+            <div>&bull; Loads <strong>As[${ar}][${ac}]</strong> &larr; A[(block_row + ${ar}) * K + (bk + ${ac})]  (consecutive threads &rarr; consecutive <strong>a_col</strong>: coalesced!)</div>
+            <div>&bull; Loads <strong>Bs[${br}][${bc}]</strong> &larr; B[(bk + ${br}) * N + (block_col + ${bc})]  (consecutive threads &rarr; consecutive <strong>b_col</strong>: coalesced!)</div>
+          `;
+        } else {
+          explain.innerHTML = `
+            <div>Thread <strong>t = ${state.t}</strong> has idx = ${myIdx} &ge; ${totalA} &rarr; sits out this load (NT=${nt} &gt; ${totalA} elements).</div>
+            <div class="muted">Then <strong>__syncthreads()</strong> ensures all ${totalA} elements of As and Bs are ready before compute begins!</div>
+          `;
+        }
+      }
+
+      renderLoadWalkthrough(nt, totalA, curIdxRound, groupStart, groupEnd, rb, col);
+    }
+
+    function renderLoadWalkthrough(nt, totalA, curIdxRound, groupStart, groupEnd, rb, col) {
+      const br = state.by * BM;
+      const bc = state.bx * BN;
+      const bk = state.gridBk;
+      const mySlots = [];
+      for (let idx = state.t; idx < totalA; idx += nt) mySlots.push(idx);
+      const sampleIdx = mySlots.length > 0 ? mySlots[Math.min(Math.max(0, curIdxRound), mySlots.length - 1)] : null;
+
+      const nbrThreads = [];
+      const nbrA = [];
+      const nbrB = [];
+      const baseRound = Math.max(0, curIdxRound);
+      for (let u = groupStart; u <= groupEnd; u++) {
+        const idx = baseRound * nt + u;
+        if (idx < totalA) {
+          nbrThreads.push(u);
+          nbrA.push(`(${Math.floor(idx / BK)},${idx % BK})`);
+          nbrB.push(`(${Math.floor(idx / BN)},${idx % BN})`);
+        }
+      }
+
+      const steps = [
+        {
+          n: 1,
+          short: '1. Decouple',
+          title: 'Step 1: Decouple loading from computing',
+          body: `
+            <ul class="guide-list">
+              <li>In Kernel 3 (<span class="mono">32&times;32</span>, <span class="mono">1024</span> threads), threads matched <span class="mono">As</span> and <span class="mono">Bs</span> 1-to-1.</li>
+              <li>In Kernel 4, the thread count is set by the <strong>output</strong> tile: <span class="mono">NT = BM*BN/TM = ${BM}*${BN}/${state.TM} = ${nt}</span> threads, while <span class="mono">As[8][4]</span> and <span class="mono">Bs[4][8]</span> each hold <strong>${totalA}</strong> floats.</li>
+              <li>Right now (<span class="mono">TM=${state.TM}</span>): <span class="mono">NT=${nt}</span> vs <span class="mono">32</span> slots &rarr; <strong>${nt === 32 ? 'exact count match, but 8&times;4 &ne; 8&times;8 shape' : nt < 32 ? `fewer threads than slots (${Math.ceil(32/nt)} rounds needed)` : 'more threads than slots (threads 32..63 sit out load)'}</strong>.</li>
+              <li><strong>Mental shift:</strong> During loading, forget which <span class="mono">C</span> elements thread <span class="mono">t</span> owns. Treat all <span class="mono">${nt}</span> threads purely as a copy crew filling <span class="mono">As</span> and <span class="mono">Bs</span>.</li>
+            </ul>
+          `,
+          link: 'Link &rarr; Step 2: Since threads are 1D (0..NT-1), flatten the 2D chunks into a 1D list of slots.'
+        },
+        {
+          n: 2,
+          short: '2. Flatten 2D→1D',
+          title: 'Step 2: Flatten the 2D chunk into a 1D list of slots',
+          body: `
+            <ul class="guide-list">
+              <li>Number every cell of <span class="mono">As[8][4]</span> left-to-right, top-to-bottom &rarr; <strong>idx = 0, 1, ..., 31</strong> (look at the grids above&mdash;each cell now shows its flat <span class="mono">idx</span>!).</li>
+              <li>Do the exact same for <span class="mono">Bs[4][8]</span> &rarr; <strong>idx = 0, 1, ..., 31</strong>.</li>
+              <li>Now both the workers (<span class="mono">t = 0..${nt - 1}</span>) and the boxes to copy (<span class="mono">idx = 0..31</span>) are simple 1D integers.</li>
+            </ul>
+          `,
+          link: 'Link &rarr; Step 3: Assign 1D workers (t) to 1D slots (idx) using one strided loop.'
+        },
+        {
+          n: 3,
+          short: '3. Strided Loop',
+          title: 'Step 3: Assign 1D threads (t) to 1D slots (idx) with a strided loop',
+          body: `
+            <div class="step-code">for (int idx = t; idx &lt; BM * BK; idx += NT)</div>
+            <ul class="guide-list">
+              <li>Each thread starts at its own ID <span class="mono">idx = t</span> and jumps forward by <span class="mono">NT = ${nt}</span> until <span class="mono">idx &ge; 32</span>.</li>
+              <li>For your selected <strong>t = ${state.t}</strong> (at <span class="mono">TM = ${state.TM}, NT = ${nt}</span>): ${
+                mySlots.length > 0
+                  ? `visits <strong>${mySlots.length} ${mySlots.length === 1 ? 'slot' : 'slots'}</strong>: <span class="mono">idx = ${mySlots.join(', ')}</span> (highlighted in purple above).`
+                  : `starts at <span class="mono">idx = ${state.t} &ge; 32</span> &rarr; <strong>0 slots</strong> (sits out load and waits at <span class="mono">__syncthreads()</span>).`
+              }</li>
+              <li>This single loop works for <strong>every</strong> <span class="mono">BM, BN, BK, TM</span> (fewer, equal, or more threads than slots).</li>
+            </ul>
+          `,
+          link: 'Link &rarr; Step 4: Thread t now has its 1D slot idx, so convert idx back to 2D (row, col) for As and Bs.'
+        },
+        {
+          n: 4,
+          short: '4. Unflatten idx',
+          title: 'Step 4: Convert 1D idx back to 2D (row, col) inside As and Bs',
+          body: sampleIdx !== null ? `
+            <ul class="guide-list">
+              <li>Rule: to turn a 1D index into 2D, <strong>divide and mod by the array&rsquo;s column width</strong>.</li>
+              <li><strong>As[8][4]</strong> (width <span class="mono">BK = ${BK}</span>) for <span class="mono">t = ${state.t}</span>, <span class="mono">idx = ${sampleIdx}</span>:
+                <span class="mono">a_row = ${sampleIdx} / ${BK} = ${Math.floor(sampleIdx / BK)}</span>,
+                <span class="mono">a_col = ${sampleIdx} % ${BK} = ${sampleIdx % BK}</span> &rarr; <strong>As[${Math.floor(sampleIdx / BK)}][${sampleIdx % BK}]</strong>
+                (check: <span class="mono">${Math.floor(sampleIdx / BK)}*${BK} + ${sampleIdx % BK} = ${sampleIdx}</span>).</li>
+              <li><strong>Bs[4][8]</strong> (width <span class="mono">BN = ${BN}</span>) for <span class="mono">t = ${state.t}</span>, <span class="mono">idx = ${sampleIdx}</span>:
+                <span class="mono">b_row = ${sampleIdx} / ${BN} = ${Math.floor(sampleIdx / BN)}</span>,
+                <span class="mono">b_col = ${sampleIdx} % ${BN} = ${sampleIdx % BN}</span> &rarr; <strong>Bs[${Math.floor(sampleIdx / BN)}][${sampleIdx % BN}]</strong>
+                (check: <span class="mono">${Math.floor(sampleIdx / BN)}*${BN} + ${sampleIdx % BN} = ${sampleIdx}</span>).</li>
+            </ul>
+          ` : `
+            <ul class="guide-list">
+              <li>Rule: <strong>row = idx / width</strong>, <strong>col = idx % width</strong> (divide/mod by <span class="mono">BK = 4</span> for <span class="mono">As</span>, by <span class="mono">BN = 8</span> for <span class="mono">Bs</span>).</li>
+              <li>Currently <span class="mono">t = ${state.t} &ge; 32</span> sits out the load. Drag the Thread slider to <span class="mono">0..31</span> to see live arithmetic for an active loader thread.</li>
+            </ul>
+          `,
+          link: 'Link &rarr; Step 5: (a_row, a_col) and (b_row, b_col) are local inside the chunk. Shift them to global A and B.'
+        },
+        {
+          n: 5,
+          short: '5. Global Addr',
+          title: 'Step 5: Shift local coordinates to global memory addresses',
+          body: `
+            <div class="step-code">As[a_row][a_col] = A[(block_row + a_row) * K + (bk + a_col)];
+Bs[b_row][b_col] = B[(bk + b_row) * N + (block_col + b_col)];</div>
+            <ul class="guide-list">
+              <li>From Tab 1, block <span class="mono">(bx=${state.bx}, by=${state.by})</span> starts at <span class="mono">block_row = ${br}</span>, <span class="mono">block_col = ${bc}</span>, and current K-step is <span class="mono">bk = ${bk}</span>.</li>
+              <li>${
+                sampleIdx !== null
+                  ? `For <strong>t = ${state.t}</strong> (<span class="mono">idx = ${sampleIdx}</span>):<br/>
+                     &bull; <span class="mono">As[${Math.floor(sampleIdx/BK)}][${sampleIdx%BK}] &larr; A[(${br}+${Math.floor(sampleIdx/BK)})*K + (${bk}+${sampleIdx%BK})] = A[${br+Math.floor(sampleIdx/BK)}, ${bk+(sampleIdx%BK)}]</span><br/>
+                     &bull; <span class="mono">Bs[${Math.floor(sampleIdx/BN)}][${sampleIdx%BN}] &larr; B[(${bk}+${Math.floor(sampleIdx/BN)})*N + (${bc}+${sampleIdx%BN})] = B[${bk+Math.floor(sampleIdx/BN)}, ${bc+(sampleIdx%BN)}]</span>`
+                  : `Thread <span class="mono">t = ${state.t}</span> sits out (<span class="mono">idx &ge; 32</span>). Move slider to <span class="mono">0..31</span> to see its exact global addresses.`
+              }</li>
+            </ul>
+          `,
+          link: 'Link &rarr; Step 6: Check what neighbouring warp lanes read at the exact same instruction.'
+        },
+        {
+          n: 6,
+          short: '6. Coalescing',
+          title: 'Step 6: Why this gives coalesced global reads for free',
+          body: `
+            <ul class="guide-list">
+              <li>Look at the green-highlighted neighbour group above: threads <strong>t = ${nbrThreads.join(', ')}</strong>.</li>
+              <li>In <span class="mono">A</span>, they read local coords <span class="mono">${nbrA.join(', ')}</span> &rarr; adjacent columns along <span class="mono">K</span> (contiguous in memory!).</li>
+              <li>In <span class="mono">B</span>, they read local coords <span class="mono">${nbrB.join(', ')}</span> &rarr; adjacent columns along <span class="mono">N</span> (contiguous in memory!).</li>
+              <li>Because <span class="mono">idx</span> increases by <span class="mono">+1</span> per thread, <span class="mono">col = idx % width</span> increases by <span class="mono">+1</span> per thread, so the GPU merges warp loads into minimal 32-byte memory transactions.</li>
+            </ul>
+          `,
+          link: 'Link &rarr; Step 7: Loading is done, so how do threads safely switch back to computing C?'
+        },
+        {
+          n: 7,
+          short: '7. __syncthreads()',
+          title: 'Step 7: __syncthreads() &mdash; handoff back to computing (Tab 4)',
+          body: `
+            <ul class="guide-list">
+              <li>Look at the two colors above for thread <strong>t = ${state.t}</strong>:
+                <strong>purple</strong> = what <span class="mono">t = ${state.t}</span> loaded (${mySlots.length > 0 ? `<span class="mono">idx = ${mySlots.join(', ')}</span>` : 'nothing!'}),
+                <strong>amber</strong> = what <span class="mono">t = ${state.t}</span> will <em>read</em> in Tab 4 to compute its <span class="mono">C</span> elements (<span class="mono">As[${rb}..${rb+state.TM-1}][0..3]</span> and <span class="mono">Bs[0..3][${col}]</span>).</li>
+              <li>They are <strong>different cells</strong>&mdash;other threads loaded the values thread <span class="mono">t = ${state.t}</span> needs!</li>
+              <li><span class="mono">__syncthreads()</span> pauses every thread until the whole block finishes copying <span class="mono">As</span> and <span class="mono">Bs</span>. Once past the barrier, every thread switches to its <strong>compute role</strong> in Tab 4.</li>
+            </ul>
+          `,
+          link: 'Ready! Switch to Tab 4 (Inner Loop & Reuse) to see thread t read those amber cells from shared memory.'
+        }
+      ];
+
+      // Step pills
+      const pillsEl = document.getElementById('load-step-pills');
+      pillsEl.innerHTML = '';
+      steps.forEach(s => {
+        const b = document.createElement('button');
+        b.className = 'step-pill' + (!state.loadShowAll && state.loadGuideStep === s.n ? ' active' : '');
+        b.textContent = s.short;
+        b.onclick = () => {
+          state.loadShowAll = false;
+          state.loadGuideStep = s.n;
+          renderLoadTab();
+        };
+        pillsEl.appendChild(b);
+      });
+
+      // Toggle button text
+      const allBtn = document.getElementById('load-step-all');
+      allBtn.textContent = state.loadShowAll ? 'Step-by-Step' : 'Show All 7';
+      allBtn.className = 'btn btn-sm ' + (state.loadShowAll ? 'btn-primary' : '');
+
+      // Legend when special grid highlights are active
+      const legendEl = document.getElementById('load-step-legend');
+      if (!state.loadShowAll && state.loadGuideStep === 6) {
+        legendEl.innerHTML = `
+          <span><span class="legend-dot" style="background:var(--primary);"></span>Selected thread t=${state.t}</span>
+          <span><span class="legend-dot" style="background:var(--success);"></span>Warp neighbours (contiguous coalesced reads)</span>
+        `;
+      } else if (!state.loadShowAll && state.loadGuideStep === 7) {
+        legendEl.innerHTML = `
+          <span><span class="legend-dot" style="background:var(--primary);"></span>Cells thread t=${state.t} LOADED</span>
+          <span><span class="legend-dot" style="background:var(--warning);"></span>Cells thread t=${state.t} will READ in Tab 4 (loaded by other threads!)</span>
+        `;
+      } else {
+        legendEl.innerHTML = '';
+      }
+
+      // Render active step or all 7 steps
+      const bodyEl = document.getElementById('load-step-body');
+      const toShow = state.loadShowAll ? steps : [steps[state.loadGuideStep - 1]];
+      bodyEl.innerHTML = toShow.map(s => `
+        <div class="step-card">
+          <div class="step-card-title">${s.title}</div>
+          ${s.body}
+          <div class="step-link">${s.link}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderComputeTab() {
+      const rb = tRowBase(state.t);
+      const col = tCol(state.t);
+      const k = state.compK;
+      const m = state.compM;
+
+      const readsNow = k * (1 + state.TM) + 1 + (m >= 0 ? m + 1 : 0);
+      const fmasNow = k * state.TM + (m >= 0 ? m + 1 : 0);
+
+      document.getElementById('comp-reads').textContent = readsNow;
+      document.getElementById('comp-fmas').textContent = fmasNow;
+      document.getElementById('comp-ratio').textContent = fmasNow > 0 ? (readsNow / fmasNow).toFixed(2) : '—';
+
+      const status = document.getElementById('comp-status');
+      if (m === -1) {
+        status.innerHTML = `
+          <span><strong>k = ${k}</strong> (step 0): Load <strong>b_val = Bs[${k}][${col}]</strong> into a register (1 SMEM read, reused ${state.TM}&times;)</span>
+          <span class="muted">t = ${state.t} (rows ${rb}..${rb+state.TM-1}, col ${col})</span>
+        `;
+      } else {
+        status.innerHTML = `
+          <span><strong>k = ${k}, m = ${m}</strong>: <strong>acc[${m}] += As[${rb + m}][${k}] * b_val</strong> (reads As[${rb + m}][${k}], reuses b_val!)</span>
+          <span class="muted">t = ${state.t} (rows ${rb}..${rb+state.TM-1}, col ${col})</span>
+        `;
+      }
+
+      const compAs = document.getElementById('comp-As');
+      compAs.innerHTML = '';
+      const gA = document.createElement('div');
+      gA.className = 'mat-grid';
+      gA.style.gridTemplateColumns = `repeat(${BK}, minmax(36px, 1fr))`;
+      for (let r = 0; r < BM; r++) {
+        for (let c = 0; c < BK; c++) {
+          const inThreadRows = r >= rb && r < rb + state.TM;
+          const isActiveRead = c === k && m >= 0 && r === rb + m;
+          const isStepCol = c === k && inThreadRows;
+          const cell = document.createElement('div');
+          cell.className = 'cell cell-sm ' + (
+            isActiveRead ? 'cell-active' : isStepCol ? 'cell-accent' : inThreadRows ? 'cell-ready' : 'cell-dim'
+          );
+          cell.textContent = `${r},${c}`;
+          gA.appendChild(cell);
+        }
+      }
+      compAs.appendChild(gA);
+
+      const compBs = document.getElementById('comp-Bs');
+      compBs.innerHTML = '';
+      const gB = document.createElement('div');
+      gB.className = 'mat-grid';
+      gB.style.gridTemplateColumns = `repeat(${BN}, minmax(34px, 1fr))`;
+      for (let r = 0; r < BK; r++) {
+        for (let c = 0; c < BN; c++) {
+          const isActiveB = r === k && c === col;
+          const isMyCol = c === col;
+          const cell = document.createElement('div');
+          cell.className = 'cell cell-sm ' + (isActiveB ? 'cell-active' : isMyCol ? 'cell-ready' : 'cell-dim');
+          cell.textContent = `${r},${c}`;
+          gB.appendChild(cell);
+        }
+      }
+      compBs.appendChild(gB);
+
+      const regs = document.getElementById('comp-regs');
+      let html = `
+        <div class="reg-item ${m === -1 ? 'reg-active' : 'reg-held'}">
+          <span>b_val = Bs[${k}][${col}]</span>
+        </div>
+        <div class="muted" style="font-size:12px; margin-top:4px;">Accumulators (${state.TM} regs):</div>
+      `;
+      for (let i = 0; i < state.TM; i++) {
+        const active = i === m;
+        html += `
+          <div class="reg-item ${active ? 'reg-active' : ''}">
+            <span>acc[${i}]</span>
+            <span>row ${rb + i}${active ? ' &larr; FMA!' : ''}</span>
+          </div>
+        `;
+      }
+      regs.innerHTML = html;
+    }
+
+    function stepCompute() {
+      if (state.compM < state.TM - 1) {
+        state.compM++;
+      } else {
+        state.compM = -1;
+        state.compK = (state.compK + 1) % BK;
+      }
+      renderComputeTab();
+    }
+
+    function renderLifecycleTab() {
+      const nt = NT();
+      const br = state.by * BM;
+      const bc = state.bx * BN;
+      const rb = tRowBase(state.t);
+      const col = tCol(state.t);
+      const gRow = br + rb;
+      const gCol = bc + col;
+      const totalA = BM * BK;
+      const mySlots = [];
+      for (let idx = state.t; idx < totalA; idx += nt) mySlots.push(idx);
+      const loadAcoords = mySlots.map(i => `As[${Math.floor(i/BK)}][${i%BK}]`).join(', ') || 'none (sits out)';
+      const loadBcoords = mySlots.map(i => `Bs[${Math.floor(i/BN)}][${i%BN}]`).join(', ') || 'none (sits out)';
+
+      document.getElementById('lc-target-lbl').textContent = `C[${gRow}, ${gCol}]`;
+      document.getElementById('lc-dot-title').textContent =
+        `8-Term Dot Product for C[${gRow}, ${gCol}] (thread t=${state.t}, acc[0])` +
+        (state.TM > 1 ? ` — plus acc[1..${state.TM-1}] for rows ${gRow+1}..${gRow+state.TM-1}` : '');
+
+      const stages = [
+        {
+          id: 0, short: '0. Launch', sync: false,
+          detail: `
+            <div><strong>Stage 0 &mdash; Grid Launch (Parallel Blocks):</strong> All <strong>6 blocks</strong> (<span class="mono">3&times;2</span> tiles of <span class="mono">8&times;8</span>) launch in <strong>parallel</strong> on GPU SMs.</div>
+            <div>Inside block <strong>(bx=${state.bx}, by=${state.by})</strong>, all <strong>NT=${nt}</strong> threads start <span class="mono">sgemm</span> together and initialize <span class="mono">acc[0..${state.TM-1}] = 0</span>.</div>
+          `
+        },
+        {
+          id: 1, short: '1. bk=0 Load', sync: false,
+          detail: `
+            <div><strong>Stage 1 &mdash; Chunk 1 Parallel Load (<span class="mono">bk = 0</span>):</strong> <span class="mono">blockIdx</span> + <span class="mono">bk=0</span> pick <strong>A[${br}..${br+BM-1}, 0..3]</strong> (8&times;4) and <strong>B[0..3, ${bc}..${bc+BN-1}]</strong> (4&times;8).</div>
+            <div>All <strong>${nt}</strong> threads copy in parallel. Thread <strong>t=${state.t}</strong> copies <strong>${mySlots.length}</strong> float(s) of A (${loadAcoords}) and <strong>${mySlots.length}</strong> float(s) of B (${loadBcoords}). Teammates copy the rest!</div>
+          `
+        },
+        {
+          id: 2, short: '2. __sync()', sync: true,
+          detail: `
+            <div><strong>Stage 2 &mdash; <span class="mono">__syncthreads()</span> (Load &rarr; Compute Barrier):</strong> All <strong>${nt}</strong> threads pause until every one of the 32 floats in <span class="mono">As</span> and 32 floats in <span class="mono">Bs</span> is written.</div>
+            <div class="muted">Mandatory because thread t=${state.t} will now read cells loaded by OTHER threads!</div>
+          `
+        },
+        {
+          id: 3, short: '3. bk=0 Calc', sync: false,
+          detail: `
+            <div><strong>Stage 3 &mdash; Chunk 1 Compute (<span class="mono">k = 0..3</span>):</strong> Thread <strong>t=${state.t}</strong> runs sequentially over <span class="mono">k=0,1,2,3</span>, reading <span class="mono">Bs[k][${col}]</span> once per <span class="mono">k</span> and multiplying with <span class="mono">As[${rb}..${rb+state.TM-1}][k]</span>.</div>
+            <div><strong>acc[0]</strong> (for <strong>C[${gRow}, ${gCol}]</strong>) now holds <strong>terms 0..3</strong> (first half of the dot product).</div>
+          `
+        },
+        {
+          id: 4, short: '4. __sync()', sync: true,
+          detail: `
+            <div><strong>Stage 4 &mdash; <span class="mono">__syncthreads()</span> (Compute &rarr; Next Chunk Barrier):</strong> Wait until every thread finishes reading <span class="mono">As</span> and <span class="mono">Bs</span> before any thread advances to <span class="mono">bk = 4</span> and overwrites shared memory.</div>
+          `
+        },
+        {
+          id: 5, short: '5. bk=4 Load', sync: false,
+          detail: `
+            <div><strong>Stage 5 &mdash; Chunk 2 Parallel Load (<span class="mono">bk = 4</span>):</strong> Same block, now <span class="mono">bk=4</span> shifts the K-slice to <strong>A[${br}..${br+BM-1}, 4..7]</strong> and <strong>B[4..7, ${bc}..${bc+BN-1}]</strong>.</div>
+            <div>All <strong>${nt}</strong> threads overwrite <span class="mono">As</span> and <span class="mono">Bs</span> in parallel (sequentially <em>after</em> Chunk 1 finished).</div>
+          `
+        },
+        {
+          id: 6, short: '6. __sync()', sync: true,
+          detail: `
+            <div><strong>Stage 6 &mdash; <span class="mono">__syncthreads()</span>:</strong> All <strong>${nt}</strong> threads wait until Chunk 2 (<span class="mono">bk=4</span>) is completely copied into <span class="mono">As</span> and <span class="mono">Bs</span>.</div>
+          `
+        },
+        {
+          id: 7, short: '7. bk=4 Calc', sync: false,
+          detail: `
+            <div><strong>Stage 7 &mdash; Chunk 2 Compute (<span class="mono">k = 0..3</span> &rarr; global <span class="mono">4..7</span>):</strong> Thread <strong>t=${state.t}</strong> adds <strong>terms 4..7</strong> onto <span class="mono">acc[0..${state.TM-1}]</span>.</div>
+            <div><strong>acc[0]</strong> now holds the <strong>complete 8-term dot product</strong> for <strong>C[${gRow}, ${gCol}]</strong>!</div>
+          `
+        },
+        {
+          id: 8, short: '8. Write C', sync: false,
+          detail: `
+            <div><strong>Stage 8 &mdash; Writeback (<span class="mono">m = 0..${state.TM-1}</span>):</strong> Thread <strong>t=${state.t}</strong> writes its <strong>TM=${state.TM}</strong> register sums to global memory: <strong>C[${gRow}${state.TM>1 ? '..'+(gRow+state.TM-1) : ''}, ${gCol}] = acc[0..${state.TM-1}]</strong>.</div>
+          `
+        }
+      ];
+
+      // Render timeline buttons
+      const tlEl = document.getElementById('lc-timeline');
+      tlEl.innerHTML = '';
+      stages.forEach(s => {
+        const b = document.createElement('button');
+        const cls = ['tl-node'];
+        if (s.sync) cls.push('tl-sync');
+        if (s.id === state.lcStage) cls.push('tl-active');
+        else if (s.id < state.lcStage) cls.push('tl-done');
+        b.className = cls.join(' ');
+        b.textContent = s.short;
+        b.onclick = () => { state.lcStage = s.id; renderLifecycleTab(); };
+        tlEl.appendChild(b);
+      });
+      document.getElementById('lc-stage-detail').innerHTML = stages[state.lcStage].detail;
+
+      // Render 8-term dot product chips
+      const termsEl = document.getElementById('lc-terms');
+      termsEl.innerHTML = '';
+      for (let k = 0; k < K; k++) {
+        const inChunk1 = k < BK;
+        let stateCls = '';
+        if (inChunk1) {
+          if (state.lcStage === 3) stateCls = 'term-now';
+          else if (state.lcStage > 3) stateCls = 'term-done';
+        } else {
+          if (state.lcStage === 7) stateCls = 'term-now';
+          else if (state.lcStage > 7) stateCls = 'term-done';
+        }
+        const chip = document.createElement('div');
+        chip.className = `term-chip ${stateCls}`;
+        chip.innerHTML = `<div>A[${gRow},${k}]&middot;B[${k},${gCol}]</div><div class="sub-txt">${inChunk1 ? 'bk=0' : 'bk=4'}${stateCls === 'term-done' ? ' &check;' : stateCls === 'term-now' ? ' +=' : ''}</div>`;
+        termsEl.appendChild(chip);
+      }
+
+      // Card A: Who decides what
+      const curBk = state.lcStage >= 5 ? BK : 0;
+      document.getElementById('lc-who-box').innerHTML = `
+        <div class="role-box">
+          <div style="font-weight:700; color:var(--chart-1);">blockIdx (${state.bx}, ${state.by}) + bk (${curBk}) &rarr; picks the CHUNK</div>
+          <div class="mono" style="margin-top:4px;">A[${br}..${br+BM-1}, ${curBk}..${curBk+BK-1}] (8&times;4)</div>
+          <div class="mono">B[${curBk}..${curBk+BK-1}, ${bc}..${bc+BN-1}] (4&times;8)</div>
+          <div class="muted" style="margin-top:3px;">Same for every thread in this block.</div>
+        </div>
+        <div class="role-box">
+          <div style="font-weight:700; color:var(--success);">threadIdx.x (t = ${state.t}) &rarr; picks CELLS inside it</div>
+          <div class="mono" style="margin-top:4px;">Copies: ${loadAcoords} &amp; ${loadBcoords}</div>
+          <div class="muted" style="margin-top:3px;">Splits the chunk&rsquo;s 32 floats across NT=${nt} threads.</div>
+        </div>
+      `;
+
+      // Card B: Load role vs Compute role (TM catch)
+      document.getElementById('lc-role-box').innerHTML = `
+        <div class="role-split">
+          <div class="role-box">
+            <div style="font-weight:700; color:var(--primary);">LOAD Role</div>
+            <div class="mono" style="margin-top:3px;"><strong>${mySlots.length}</strong> float of A<br/><strong>${mySlots.length}</strong> float of B</div>
+            <div class="muted" style="margin-top:4px; font-size:11px;">Count = 32/NT (<strong>not TM!</strong>). Any slot via <span class="mono">idx=t</span>.</div>
+          </div>
+          <div class="mono" style="font-size:11px; color:var(--warning); text-align:center; font-weight:700;">__sync<br/>&rarr;</div>
+          <div class="role-box">
+            <div style="font-weight:700; color:var(--warning);">COMPUTE Role</div>
+            <div class="mono" style="margin-top:3px;"><strong>TM = ${state.TM}</strong> outputs<br/>acc[0..${state.TM-1}]</div>
+            <div class="muted" style="margin-top:4px; font-size:11px;">Reads <span class="mono">As[${rb}..${rb+state.TM-1}]</span> &amp; <span class="mono">Bs[:][${col}]</span> loaded by teammates.</div>
+          </div>
+        </div>
+      `;
+
+      // Card C: Parallel vs Sequential
+      let smHtml = '<div class="sm-strip">';
+      for (let by = 0; by < M / BM; by++) {
+        for (let bx = 0; bx < N / BN; bx++) {
+          const sel = bx === state.bx && by === state.by;
+          smHtml += `<div class="sm-blk ${sel ? 'sm-sel' : ''}">(${bx},${by})</div>`;
+        }
+      }
+      smHtml += '</div>';
+      document.getElementById('lc-par-box').innerHTML = `
+        <div><span class="badge-par">PARALLEL</span> All 6 blocks run simultaneously on GPU SMs:</div>
+        ${smHtml}
+        <div><span class="badge-par">PARALLEL</span> Inside 1 block, all <strong>${nt}</strong> threads load a chunk together &amp; compute their own <span class="mono">acc[]</span> together.</div>
+        <div><span class="badge-seq">SEQUENTIAL</span> Chunk 1 (<span class="mono">bk=0</span>) finishes before Chunk 2 (<span class="mono">bk=4</span>); inside each thread, <span class="mono">k=0..3</span> and <span class="mono">m=0..${state.TM-1}</span> step sequentially.</div>
+      `;
+    }
+
+    function renderAll() {
+      updateHeaderStats();
+      renderGridTab();
+      renderTileTab();
+      renderLoadTab();
+      renderComputeTab();
+      renderLifecycleTab();
+    }
+
+    document.querySelectorAll('.tab-btn').forEach(btn => { btn.onclick = () => setTab(btn.dataset.tab); });
+    document.querySelectorAll('.tm-btn').forEach(btn => {
+      btn.onclick = () => {
+        stopAllTimers();
+        state.TM = Number(btn.dataset.tm);
+        state.loadRound = 1;
+        state.compK = 0;
+        state.compM = -1;
+        renderAll();
+      };
+    });
+    document.getElementById('thread-slider').oninput = (e) => { state.t = Number(e.target.value); renderAll(); };
+    document.getElementById('grid-bk-toggle').onclick = () => { state.gridBk = (state.gridBk + BK) % K; renderGridTab(); };
+    document.getElementById('grid-play').onclick = () => {
+      if (state.timers.grid) { stopAllTimers(); return; }
+      stopAllTimers();
+      document.getElementById('grid-play').textContent = 'Pause';
+      state.timers.grid = setInterval(() => { state.gridBk = (state.gridBk + BK) % K; renderGridTab(); }, 900);
+    };
+    document.getElementById('tile-play').onclick = () => {
+      if (state.timers.tile) { stopAllTimers(); return; }
+      stopAllTimers();
+      document.getElementById('tile-play').textContent = 'Pause';
+      state.timers.tile = setInterval(() => { state.t = (state.t + 1) % NT(); renderAll(); }, 350);
+    };
+    function advanceLoadRound() {
+      const maxRounds = Math.max(Math.ceil((BM * BK) / NT()), Math.ceil((BK * BN) / NT()));
+      state.loadRound = (state.loadRound + 1) % (maxRounds + 1);
+      renderLoadTab();
+    }
+    document.getElementById('load-step').onclick = advanceLoadRound;
+    document.getElementById('load-step-prev').onclick = () => {
+      state.loadShowAll = false;
+      state.loadGuideStep = state.loadGuideStep > 1 ? state.loadGuideStep - 1 : 7;
+      renderLoadTab();
+    };
+    document.getElementById('load-step-next').onclick = () => {
+      state.loadShowAll = false;
+      state.loadGuideStep = state.loadGuideStep < 7 ? state.loadGuideStep + 1 : 1;
+      renderLoadTab();
+    };
+    document.getElementById('load-step-all').onclick = () => {
+      state.loadShowAll = !state.loadShowAll;
+      renderLoadTab();
+    };
+    document.getElementById('load-play').onclick = () => {
+      if (state.timers.load) { stopAllTimers(); return; }
+      stopAllTimers();
+      document.getElementById('load-play').textContent = 'Pause';
+      advanceLoadRound();
+      state.timers.load = setInterval(advanceLoadRound, 900);
+    };
+    document.getElementById('comp-step').onclick = stepCompute;
+    document.getElementById('comp-reset').onclick = () => { stopAllTimers(); state.compK = 0; state.compM = -1; renderComputeTab(); };
+    document.getElementById('comp-play').onclick = () => {
+      if (state.timers.comp) { stopAllTimers(); return; }
+      stopAllTimers();
+      document.getElementById('comp-play').textContent = 'Pause';
+      state.timers.comp = setInterval(stepCompute, 750);
+    };
+    document.getElementById('lc-step').onclick = () => {
+      state.lcStage = (state.lcStage + 1) % 9;
+      renderLifecycleTab();
+    };
+    document.getElementById('lc-reset').onclick = () => {
+      stopAllTimers();
+      state.lcStage = 0;
+      renderLifecycleTab();
+    };
+    document.getElementById('lc-play').onclick = () => {
+      if (state.timers.lc) { stopAllTimers(); return; }
+      stopAllTimers();
+      document.getElementById('lc-play').textContent = 'Pause';
+      state.timers.lc = setInterval(() => {
+        state.lcStage = (state.lcStage + 1) % 9;
+        renderLifecycleTab();
+      }, 1100);
+    };
+
+    setTab('grid');
+  </script>
+</body>
+</html>

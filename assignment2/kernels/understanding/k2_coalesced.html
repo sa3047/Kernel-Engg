@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kernel 2 (Coalesced) vs Kernel 1 (Naive) — Animated Visual Guide</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --card-border: #2c3b52;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --accent: #312e81;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f43f5e;
+      --chart-1: #38bdf8;
+      --chart-2: #34d399;
+      --chart-3: #fbbf24;
+      --chart-4: #a78bfa;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px 44px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    code, pre { font-family: var(--mono); }
+    code {
+      font-size: 0.9em;
+      background: rgba(148, 163, 184, 0.14);
+      padding: 1px 6px;
+      border-radius: 5px;
+    }
+    .container { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+    .header {
+      display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between;
+      gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+    }
+    .kicker { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--primary); }
+    .header h1 { margin: 2px 0 4px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; color: var(--muted-foreground); font-size: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .panel-box {
+      background: var(--content); border: 1px solid var(--card-border); border-radius: 10px; padding: 14px;
+    }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--card-border); border-radius: 8px; padding: 10px 12px;
+    }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; padding: 8px 13px;
+      border-radius: 8px; border: 1px solid var(--border); background: var(--card);
+      color: var(--foreground); font-family: var(--font); font-size: 12px; font-weight: 600;
+      cursor: pointer; transition: border-color 140ms ease, background 140ms ease;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--primary); }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .btn-soft { background: var(--content); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .muted { color: var(--muted-foreground); }
+    .mono { font-family: var(--mono); }
+    .text-xs { font-size: 12px; }
+    .badge {
+      display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 12px; font-weight: 700;
+      border: 1px solid var(--border); background: var(--card);
+    }
+    .crate-grid { display: flex; flex-wrap: wrap; gap: 5px; }
+    .crate {
+      display: inline-flex; align-items: center; gap: 2px; padding: 3px 4px;
+      border-radius: 5px; border: 1px solid var(--border); background: var(--card);
+      transition: transform 200ms ease, border-color 200ms ease;
+    }
+    .crate-slot {
+      width: 6px; height: 12px; border-radius: 2px; background: rgba(148, 163, 184, 0.22);
+    }
+    .crate-slot.used-bad { background: var(--error); }
+    .crate-slot.used-good { background: var(--success); }
+    .crate-slot.used-bcast { background: var(--chart-1); }
+    .bar-track {
+      height: 12px; border-radius: 999px; background: var(--card);
+      border: 1px solid var(--card-border); overflow: hidden;
+    }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 250ms ease; }
+    pre {
+      margin: 0; padding: 12px; border-radius: 8px; background: var(--background);
+      border: 1px solid var(--card-border); font-size: 12px; line-height: 1.5; overflow-x: auto;
+    }
+    .hl-bad { background: rgba(244, 63, 94, 0.18); display: block; margin: 0 -12px; padding: 0 12px; border-left: 3px solid var(--error); }
+    .hl-good { background: rgba(52, 211, 153, 0.16); display: block; margin: 0 -12px; padding: 0 12px; border-left: 3px solid var(--success); }
+    input[type="number"], input[type="range"] { accent-color: var(--primary); }
+    .num-input {
+      width: 72px; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--card); color: var(--foreground); font-family: var(--mono); font-size: 12px;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .pulse { animation: pulseGlow 1s ease-in-out infinite; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <div>
+        <div class="kicker">Assignment 2 · Kernel 2 Animation · kernels/understanding</div>
+        <h1>Kernel 2 (Coalesced) vs Kernel 1 (Naive)</h1>
+        <p>Watch how swapping two lines flips a warp from 33 memory crates/step down to 5 crates/step.</p>
+      </div>
+      <div class="controls">
+        <button id="playBtn" type="button" class="btn btn-primary">▶ Play Animation (1s/step)</button>
+        <button id="stepBtn" type="button" class="btn">Step k (+1)</button>
+        <button id="resetBtn" type="button" class="btn btn-soft">Reset</button>
+      </div>
+    </header>
+
+    <!-- Animation Controls Bar -->
+    <section class="panel-box controls text-xs">
+      <div class="controls">
+        <span class="muted" style="font-weight:700;">Current Step:</span>
+        <span id="kBadge" class="badge mono" style="color:var(--chart-3); border-color:var(--chart-3);">k = 0 (of 0..7 preview)</span>
+        <span id="phaseBadge" class="badge mono">FMA step (reading A &amp; B)</span>
+      </div>
+      <label class="controls" style="margin-left:auto;">
+        <span class="muted" style="font-weight:700;">Active Warp (<code>threadIdx.y</code>):</span>
+        <input id="warpSlider" type="range" min="0" max="31" value="0" />
+        <span id="warpVal" class="mono" style="font-weight:700; min-width:24px;">0</span>
+      </label>
+    </section>
+
+    <!-- 1. Side-by-Side Tile + Access Animation -->
+    <section class="card">
+      <div class="row-between">
+        <div>
+          <div class="kicker">1. Live Tile &amp; Matrix Access Animation (32×32 Block Tile)</div>
+          <p class="muted text-xs" style="margin:4px 0 0;">
+            In CUDA, a warp is 32 consecutive threads in <code>threadIdx.x = 0..31</code> (for a fixed <code>threadIdx.y</code>). Watch which cells of <code>A</code>, <code>B</code>, and <code>C</code> Warp <span class="mono warpLabel">0</span> touches at step <span class="mono kLabel">0</span>.
+          </p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- Kernel 1 SVG -->
+        <div class="panel-box">
+          <div class="row-between" style="margin-bottom:8px;">
+            <strong style="color:var(--error);">Kernel 1 (Naive): Warp = Vertical Column</strong>
+            <span class="badge mono" style="color:var(--error);">33 crates / step</span>
+          </div>
+          <svg id="svgK1" viewBox="0 0 360 320" style="width:100%; height:auto;" role="img" aria-label="Kernel 1 vertical warp animation"></svg>
+          <div id="k1Caption" class="text-xs muted" style="margin-top:6px;"></div>
+        </div>
+
+        <!-- Kernel 2 SVG -->
+        <div class="panel-box">
+          <div class="row-between" style="margin-bottom:8px;">
+            <strong style="color:var(--success);">Kernel 2 (Coalesced): Warp = Horizontal Row</strong>
+            <span class="badge mono" style="color:var(--success);">5 crates / step</span>
+          </div>
+          <svg id="svgK2" viewBox="0 0 360 320" style="width:100%; height:auto;" role="img" aria-label="Kernel 2 horizontal warp animation"></svg>
+          <div id="k2Caption" class="text-xs muted" style="margin-top:6px;"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 32-Byte Sector (Crate) Race -->
+    <section class="card">
+      <div class="row-between">
+        <div>
+          <div class="kicker">2. Live 32-Byte Sector ("Crate") Race — 8 Floats per Crate</div>
+          <p class="muted text-xs" style="margin:4px 0 0;">
+            Global memory delivers 32-byte sectors (8 adjacent floats). When lanes stride by <code>K = 4,096</code> floats (<code>16,384 B</code>), each lane forces its own crate and wastes 7/8 of it.
+          </p>
+        </div>
+        <span id="cumBadge" class="badge mono">Cumulative after 1 step</span>
+      </div>
+
+      <div class="grid-2">
+        <!-- K1 Crates -->
+        <div class="panel-box" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="row-between text-xs">
+            <strong style="color:var(--error);">Kernel 1 @ step <span class="mono kLabel">0</span></strong>
+            <span class="mono muted">32 A crates + 1 B crate = <strong style="color:var(--error);">33 crates</strong></span>
+          </div>
+          <div class="text-xs muted"><code>A[row*K + k]</code> (lanes 16,384 B apart → 32 separate crates, 1/8 full):</div>
+          <div id="k1CratesA" class="crate-grid"></div>
+          <div class="text-xs muted"><code>B[k*N + col]</code> (all 32 lanes read same col → 1 broadcast crate):</div>
+          <div id="k1CratesB" class="crate-grid"></div>
+          <div class="stat-card text-xs">
+            <div class="row-between" style="margin-bottom:4px;">
+              <span>Cumulative Crates Fetched (steps 0..<span class="mono kLabel">0</span>)</span>
+              <strong id="k1CumText" class="mono" style="color:var(--error);">33 crates (1,056 B)</strong>
+            </div>
+            <div class="bar-track"><div id="k1CumBar" class="bar-fill" style="background:var(--error); width:100%;"></div></div>
+          </div>
+        </div>
+
+        <!-- K2 Crates -->
+        <div class="panel-box" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="row-between text-xs">
+            <strong style="color:var(--success);">Kernel 2 @ step <span class="mono kLabel">0</span></strong>
+            <span class="mono muted">1 A crate + 4 B crates = <strong style="color:var(--success);">5 crates</strong></span>
+          </div>
+          <div class="text-xs muted"><code>A[row*K + k]</code> (all 32 lanes read same row → 1 broadcast crate):</div>
+          <div id="k2CratesA" class="crate-grid"></div>
+          <div class="text-xs muted"><code>B[k*N + col]</code> (lanes +4 B apart → 4 packed crates, 8/8 full!):</div>
+          <div id="k2CratesB" class="crate-grid"></div>
+          <div class="stat-card text-xs">
+            <div class="row-between" style="margin-bottom:4px;">
+              <span>Cumulative Crates Fetched (steps 0..<span class="mono kLabel">0</span>)</span>
+              <strong id="k2CumText" class="mono" style="color:var(--success);">5 crates (160 B)</strong>
+            </div>
+            <div class="bar-track"><div id="k2CumBar" class="bar-fill" style="background:var(--success); width:15%;"></div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Code Diff + Interactive Rectangular Index Calculator -->
+    <section class="card">
+      <div class="kicker">3. The Two-Line Swap &amp; Rectangular Index Calculator (M=1,024 · K=4,096 · N=12,288)</div>
+      <div class="grid-2">
+        <div class="panel-box">
+          <div class="text-xs muted" style="font-weight:700; margin-bottom:6px;">k1_naive.cu — grid(M/32, N/32)</div>
+          <pre><span class="hl-bad">int row = blockIdx.x * 32 + threadIdx.x;
+int col = blockIdx.y * 32 + threadIdx.y;</span>
+if (row &lt; M &amp;&amp; col &lt; N) {
+    float sum = 0.0f;
+    for (int k = 0; k &lt; K; ++k)
+        sum += A[row * K + k] * B[k * N + col];
+    C[row * N + col] = sum;
+}</pre>
+        </div>
+        <div class="panel-box">
+          <div class="text-xs" style="font-weight:700; color:var(--success); margin-bottom:6px;">k2_coalesced.cu — grid(N/32, M/32)</div>
+          <pre><span class="hl-good">int col = blockIdx.x * 32 + threadIdx.x;
+int row = blockIdx.y * 32 + threadIdx.y;</span>
+if (row &lt; M &amp;&amp; col &lt; N) {
+    float sum = 0.0f;
+    for (int k = 0; k &lt; K; ++k)
+        sum += A[row * K + k] * B[k * N + col];
+    C[row * N + col] = sum;
+}</pre>
+        </div>
+      </div>
+
+      <!-- Calculator Controls -->
+      <div class="panel-box controls text-xs">
+        <label class="controls">blockIdx.x: <input id="inBx" type="number" class="num-input" min="0" max="383" value="1" /></label>
+        <label class="controls">blockIdx.y: <input id="inBy" type="number" class="num-input" min="0" max="31" value="2" /></label>
+        <label class="controls">threadIdx.x (lane): <input id="inTx" type="number" class="num-input" min="0" max="31" value="6" /></label>
+        <label class="controls">threadIdx.y (warp): <input id="inTy" type="number" class="num-input" min="0" max="31" value="0" /></label>
+        <label class="controls">step k: <input id="inK" type="number" class="num-input" min="0" max="4095" value="0" /></label>
+      </div>
+
+      <div id="calcOut" class="grid-3 text-xs"></div>
+    </section>
+
+    <!-- 4. Bridge to Kernel 3 -->
+    <section class="panel-box text-xs">
+      <strong style="color:var(--warning); font-size:13px;">What bottleneck still remains after Kernel 2? (Preview of Kernel 3)</strong>
+      <p class="muted" style="margin:6px 0 0;">
+        Even with coalesced <code>B</code> reads and <code>C</code> writes, <strong>all 32 warps inside the same block</strong> still fetch the exact same <code>B</code> row independently from global memory/L2 on every step <code>k</code>—and neighboring blocks along <code>N</code> re-read the same rows of <code>A</code>. Every multiply-add still triggers 2 global reads (<code>AI = 0.25 FLOP/byte</code>). Next, <strong>Kernel 3</strong> loads <code>32 × 32</code> chunks of <code>A</code> and <code>B</code> into shared memory so each global float is reused <code>32×</code>!
+      </p>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      const M = 1024, K = 4096, N = 12288;
+      let kStep = 0;
+      let warp = 0;
+      let timer = null;
+
+      const playBtn = document.getElementById("playBtn");
+      const stepBtn = document.getElementById("stepBtn");
+      const resetBtn = document.getElementById("resetBtn");
+      const warpSlider = document.getElementById("warpSlider");
+      const warpVal = document.getElementById("warpVal");
+
+      function drawKernelSvg(svgId, isK2) {
+        const svg = document.getElementById(svgId);
+        // Layout: A strip on left (8 cols x 32 rows), B strip on top (32 cols x 8 rows), C tile (32 x 32)
+        // Cell size = 6px => 32*6 = 192px; 8*6 = 48px
+        const cell = 6;
+        const ax = 24, ay = 94;
+        const bx = 96, by = 22;
+        const cx = 96, cy = 94;
+
+        let out = "";
+        // Labels
+        out += `<text x="${ax + 24}" y="${ay - 6}" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-weight="700">A (32×8)</text>`;
+        out += `<text x="${bx + 96}" y="${by - 6}" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-weight="700">B (8×32)</text>`;
+        out += `<text x="${cx + 96}" y="${cy + 208}" text-anchor="middle" fill="var(--muted-foreground)" font-size="12" font-weight="700">C tile (32×32)</text>`;
+
+        // Draw A cells (32 rows x 8 cols)
+        for (let r = 0; r < 32; r++) {
+          for (let c = 0; c < 8; c++) {
+            const active = c === kStep && (isK2 ? r === warp : true);
+            const fill = active ? (isK2 ? "var(--chart-1)" : "var(--error)") : "var(--card)";
+            const op = active ? "1" : "0.65";
+            out += `<rect x="${ax + c * cell}" y="${ay + r * cell}" width="${cell - 0.8}" height="${cell - 0.8}" fill="${fill}" opacity="${op}" rx="0.8" />`;
+          }
+        }
+        // Highlight k column border in A
+        out += `<rect x="${ax + kStep * cell}" y="${ay}" width="${cell}" height="${32 * cell}" fill="none" stroke="var(--warning)" stroke-width="1.2" />`;
+
+        // Draw B cells (8 rows x 32 cols)
+        for (let r = 0; r < 8; r++) {
+          for (let c = 0; c < 32; c++) {
+            const active = r === kStep && (isK2 ? true : c === warp);
+            const fill = active ? (isK2 ? "var(--success)" : "var(--chart-1)") : "var(--card)";
+            const op = active ? "1" : "0.65";
+            out += `<rect x="${bx + c * cell}" y="${by + r * cell}" width="${cell - 0.8}" height="${cell - 0.8}" fill="${fill}" opacity="${op}" rx="0.8" />`;
+          }
+        }
+        // Highlight k row border in B
+        out += `<rect x="${bx}" y="${by + kStep * cell}" width="${32 * cell}" height="${cell}" fill="none" stroke="var(--warning)" stroke-width="1.2" />`;
+
+        // Draw C cells (32 x 32)
+        for (let r = 0; r < 32; r++) {
+          for (let c = 0; c < 32; c++) {
+            const isWarpCell = isK2 ? r === warp : c === warp;
+            const fill = isWarpCell ? (isK2 ? "var(--success)" : "var(--error)") : "var(--card)";
+            const op = isWarpCell ? "0.92" : "0.5";
+            out += `<rect x="${cx + c * cell}" y="${cy + r * cell}" width="${cell - 0.8}" height="${cell - 0.8}" fill="${fill}" opacity="${op}" rx="0.8" />`;
+          }
+        }
+
+        // Animated flow lines from A & B into C warp strip
+        const aFocusX = ax + kStep * cell + cell / 2;
+        const aFocusY = isK2 ? (ay + warp * cell + cell / 2) : (ay + 16 * cell);
+        const bFocusX = isK2 ? (bx + 16 * cell) : (bx + warp * cell + cell / 2);
+        const bFocusY = by + kStep * cell + cell / 2;
+        const cTargetX = isK2 ? (cx + 16 * cell) : (cx + warp * cell + cell / 2);
+        const cTargetY = isK2 ? (cy + warp * cell + cell / 2) : (cy + 16 * cell);
+
+        out += `<line class="pulse" x1="${aFocusX}" y1="${aFocusY}" x2="${cTargetX}" y2="${cTargetY}" stroke="${isK2 ? "var(--chart-1)" : "var(--error)"}" stroke-width="2" stroke-dasharray="4 3" />`;
+        out += `<line class="pulse" x1="${bFocusX}" y1="${bFocusY}" x2="${cTargetX}" y2="${cTargetY}" stroke="${isK2 ? "var(--success)" : "var(--chart-1)"}" stroke-width="2" stroke-dasharray="4 3" />`;
+
+        svg.innerHTML = out;
+      }
+
+      function makeCrate(usedMask, cls) {
+        const div = document.createElement("div");
+        div.className = "crate";
+        for (let s = 0; s < 8; s++) {
+          const slot = document.createElement("span");
+          slot.className = "crate-slot" + (usedMask[s] ? " " + cls : "");
+          div.appendChild(slot);
+        }
+        return div;
+      }
+
+      function renderCrates() {
+        const k1A = document.getElementById("k1CratesA");
+        const k1B = document.getElementById("k1CratesB");
+        const k2A = document.getElementById("k2CratesA");
+        const k2B = document.getElementById("k2CratesB");
+        k1A.innerHTML = ""; k1B.innerHTML = ""; k2A.innerHTML = ""; k2B.innerHTML = "";
+
+        const singleMask = [true, false, false, false, false, false, false, false];
+        const bcastMask = [true, false, false, false, false, false, false, false];
+        const fullMask = [true, true, true, true, true, true, true, true];
+
+        // K1: 32 crates for A (1/8 full), 1 broadcast crate for B
+        for (let i = 0; i < 32; i++) k1A.appendChild(makeCrate(singleMask, "used-bad"));
+        k1B.appendChild(makeCrate(bcastMask, "used-bcast"));
+
+        // K2: 1 broadcast crate for A, 4 packed crates for B (8/8 full)
+        k2A.appendChild(makeCrate(bcastMask, "used-bcast"));
+        for (let i = 0; i < 4; i++) k2B.appendChild(makeCrate(fullMask, "used-good"));
+
+        const stepsDone = kStep + 1;
+        const c1 = stepsDone * 33;
+        const c2 = stepsDone * 5;
+        document.getElementById("cumBadge").textContent = `Cumulative after ${stepsDone} step${stepsDone > 1 ? "s" : ""}`;
+        document.getElementById("k1CumText").textContent = `${c1} crates (${(c1 * 32).toLocaleString()} B)`;
+        document.getElementById("k2CumText").textContent = `${c2} crates (${(c2 * 32).toLocaleString()} B)`;
+        document.getElementById("k2CumBar").style.width = ((c2 / c1) * 100).toFixed(1) + "%";
+      }
+
+      function renderCalc() {
+        const bx = Math.max(0, Number(document.getElementById("inBx").value) || 0);
+        const by = Math.max(0, Number(document.getElementById("inBy").value) || 0);
+        const tx = Math.max(0, Math.min(31, Number(document.getElementById("inTx").value) || 0));
+        const ty = Math.max(0, Math.min(31, Number(document.getElementById("inTy").value) || 0));
+        const kv = Math.max(0, Math.min(4095, Number(document.getElementById("inK").value) || 0));
+
+        // K1 vs K2
+        const r1 = bx * 32 + tx, c1 = by * 32 + ty;
+        const r2 = by * 32 + ty, c2 = bx * 32 + tx;
+
+        const cards = [
+          {
+            title: "Thread Target (row, col) of C",
+            k1: `(${r1}, ${c1})`,
+            k2: `(${r2}, ${c2})`,
+            note: "bx*32+tx vs by*32+ty"
+          },
+          {
+            title: "A[row * K + k] & lane+1 stride",
+            k1: `idx ${(r1 * K + kv).toLocaleString()} · stride +16,384 B`,
+            k2: `idx ${(r2 * K + kv).toLocaleString()} · stride 0 B (broadcast)`,
+            note: "K = 4,096 floats/row"
+          },
+          {
+            title: "B[k * N + col] & lane+1 stride",
+            k1: `idx ${(kv * N + c1).toLocaleString()} · stride 0 B (broadcast)`,
+            k2: `idx ${(kv * N + c2).toLocaleString()} · stride +4 B (coalesced)`,
+            note: "N = 12,288 floats/row"
+          }
+        ];
+
+        document.getElementById("calcOut").innerHTML = cards.map((c) => `
+          <div class="stat-card">
+            <div style="font-weight:700; margin-bottom:6px;">${c.title}</div>
+            <div style="color:var(--error);" class="mono">k1: ${c.k1}</div>
+            <div style="color:var(--success); margin-top:2px;" class="mono">k2: ${c.k2}</div>
+            <div class="muted" style="margin-top:4px;">${c.note}</div>
+          </div>
+        `).join("");
+      }
+
+      function renderAll() {
+        document.getElementById("kBadge").textContent = `k = ${kStep} (of 0..7 preview)`;
+        document.getElementById("warpVal").textContent = String(warp);
+        document.querySelectorAll(".warpLabel").forEach((el) => (el.textContent = String(warp)));
+        document.querySelectorAll(".kLabel").forEach((el) => (el.textContent = String(kStep)));
+
+        document.getElementById("k1Caption").innerHTML =
+          `Warp ${warp} reads <strong>32 rows</strong> of column <code>k=${kStep}</code> in <code>A</code> (16,384 B apart) and broadcasts <code>B[${kStep}][${warp}]</code>.`;
+        document.getElementById("k2Caption").innerHTML =
+          `Warp ${warp} broadcasts <code>A[${warp}][${kStep}]</code> and reads <strong>32 adjacent cols</strong> of row <code>k=${kStep}</code> in <code>B</code> (4 B apart).`;
+
+        drawKernelSvg("svgK1", false);
+        drawKernelSvg("svgK2", true);
+        renderCrates();
+        renderCalc();
+      }
+
+      function togglePlay() {
+        if (timer) {
+          clearInterval(timer);
+          timer = null;
+          playBtn.textContent = "▶ Play Animation (1s/step)";
+        } else {
+          playBtn.textContent = "⏸ Pause";
+          timer = setInterval(() => {
+            kStep = (kStep + 1) % 8;
+            renderAll();
+          }, 1000);
+        }
+      }
+
+      playBtn.addEventListener("click", togglePlay);
+      stepBtn.addEventListener("click", () => { kStep = (kStep + 1) % 8; renderAll(); });
+      resetBtn.addEventListener("click", () => {
+        if (timer) togglePlay();
+        kStep = 0;
+        renderAll();
+      });
+      warpSlider.addEventListener("input", () => { warp = Number(warpSlider.value); renderAll(); });
+      ["inBx", "inBy", "inTx", "inTy", "inK"].forEach((id) => {
+        document.getElementById(id).addEventListener("input", renderCalc);
+      });
+
+      renderAll();
+    })();
+  </script>
+</body>
+</html>

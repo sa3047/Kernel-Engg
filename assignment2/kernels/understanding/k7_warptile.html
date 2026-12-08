@@ -1,0 +1,1853 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kernel 7 — Warp Tiling (Block → Warp → Sub-tile → Lane) Visualizer</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --chart-3: #34d399;
+      --chart-4: #fbbf24;
+      --chart-5: #fb7185;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px 48px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted-foreground); }
+    .bold { font-weight: 700; }
+    .container { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .hidden { display: none !important; }
+
+    /* Header */
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    .header h1 { margin: 0 0 3px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+    .ctrl-box {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 5px 9px;
+    }
+    input[type="range"] { accent-color: var(--primary); width: 92px; cursor: pointer; }
+
+    /* Buttons & Tabs */
+    .pill-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--content); color: var(--foreground);
+      font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 140ms ease; white-space: nowrap;
+    }
+    .pill-btn:hover { border-color: var(--primary); }
+    .pill-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .pill-btn.mono { font-family: var(--mono); }
+
+    .tabs { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; white-space: nowrap; }
+    .tab-btn {
+      padding: 8px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      font-family: var(--font); transition: all 140ms ease; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--foreground); border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+    /* Stats */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 13px; font-size: 12px;
+    }
+    .stat-val { font-family: var(--mono); font-weight: 700; font-size: 14px; margin-top: 3px; }
+    .stat-sub { font-family: var(--mono); font-size: 11px; color: var(--muted-foreground); margin-top: 2px; }
+
+    /* Cards & Boxes */
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .card-head h2 { margin: 0 0 2px; font-size: 15px; font-weight: 700; }
+    .card-head p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 11px; overflow-x: auto;
+    }
+    .code-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 12px; font-family: var(--mono); font-size: 12px;
+      line-height: 1.65; overflow-x: auto;
+    }
+
+    /* Layouts */
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; align-items: start; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; align-items: start; }
+    .hierarchy-grid { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
+    @media (min-width: 980px) { .hierarchy-grid { grid-template-columns: 0.9fr 1.25fr 1.05fr; } }
+    .outer-layout { display: grid; grid-template-columns: 1fr; gap: 14px; align-items: start; }
+    @media (min-width: 940px) { .outer-layout { grid-template-columns: 0.95fr 1.25fr; } }
+    .coords-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+    .stages-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
+    .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+    .mat-label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 600; margin-bottom: 6px; gap: 8px; flex-wrap: wrap;
+    }
+    .inline-grid { display: inline-grid; gap: 3px; }
+    .mat-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+
+    /* Cells */
+    .cell {
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 4px; border: 1px solid var(--border);
+      font-family: var(--mono); font-size: 10.5px; line-height: 1.1;
+      transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+      user-select: none;
+    }
+    .cell-col { flex-direction: column; gap: 2px; text-align: center; padding: 4px; }
+    .cell-click { cursor: pointer; }
+    .cell-click:hover { border-color: var(--primary); transform: translateY(-1px); }
+    .cell-pulse { box-shadow: 0 0 0 2px var(--primary); transform: scale(1.06); z-index: 2; }
+    .cell-pulse-warn { box-shadow: 0 0 0 2px var(--warning); transform: scale(1.06); z-index: 2; }
+    .cell-pulse-ok { box-shadow: 0 0 0 2px var(--success); transform: scale(1.06); z-index: 2; }
+    .cell-muted { background: var(--card); color: var(--muted-foreground); }
+    .cell-hdr { font-family: var(--mono); font-size: 10px; color: var(--muted-foreground); display: flex; align-items: center; justify-content: center; height: 18px; }
+    .cell-hdr-hi { color: var(--chart-1); font-weight: 700; }
+
+    .h-blk { height: 64px; font-size: 12px; }
+
+    /* Tints */
+    .accent-tint { background: rgba(99, 102, 241, 0.34); border-color: var(--primary); color: var(--foreground); font-weight: 700; }
+    .c1-tint { background: rgba(56, 189, 248, 0.22); border-color: var(--chart-1); color: var(--foreground); }
+    .c2-tint { background: rgba(167, 139, 250, 0.24); border-color: var(--chart-2); color: var(--foreground); }
+    .c3-tint { background: rgba(52, 211, 153, 0.24); border-color: var(--chart-3); color: var(--foreground); }
+    .c4-tint { background: rgba(251, 191, 36, 0.22); border-color: var(--chart-4); color: var(--foreground); }
+    .c5-tint { background: rgba(251, 113, 133, 0.22); border-color: var(--chart-5); color: var(--foreground); }
+    .ok-tint { background: rgba(52, 211, 153, 0.24); border-color: var(--success); color: var(--foreground); }
+    .warn-tint { background: rgba(251, 191, 36, 0.22); border-color: var(--warning); color: var(--foreground); }
+    .err-tint { background: rgba(248, 113, 113, 0.22); border-color: var(--error); color: var(--foreground); }
+    .soft-tint { background: rgba(99, 102, 241, 0.12); border-color: var(--border); color: var(--foreground); }
+
+    /* Sub-tile container box inside Warp Tile */
+    .subtile-frame {
+      border: 1.5px dashed rgba(251, 191, 36, 0.55);
+      border-radius: 6px;
+      padding: 4px;
+      background: rgba(15, 23, 42, 0.55);
+      display: flex; flex-direction: column; gap: 3px;
+    }
+    .subtile-frame.active-sub {
+      border-color: var(--warning);
+      background: rgba(251, 191, 36, 0.08);
+    }
+    .subtile-title {
+      font-family: var(--mono); font-size: 9.5px; color: var(--warning);
+      display: flex; justify-content: space-between; padding: 0 2px;
+    }
+
+    /* Callouts, Badges, Tables */
+    .callout {
+      background: rgba(99, 102, 241, 0.12); border: 1px solid rgba(99, 102, 241, 0.35);
+      border-radius: 9px; padding: 10px 12px; font-size: 12.5px; color: #dbeafe;
+    }
+    .callout-ok {
+      background: rgba(52, 211, 153, 0.10); border: 1px solid rgba(52, 211, 153, 0.35);
+      border-radius: 9px; padding: 10px 12px; font-size: 12.5px; color: #d1fae5;
+    }
+    .callout-warn {
+      background: rgba(251, 191, 36, 0.10); border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 9px; padding: 10px 12px; font-size: 12.5px; color: #fef3c7;
+    }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px; font-family: var(--mono); border: 1px solid var(--border); }
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11.5px; color: var(--muted-foreground); align-items: center; }
+    .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+    .swatch { width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--border); display: inline-block; }
+
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted-foreground); font-weight: 600; text-align: right; }
+    th:first-child, td:first-child { text-align: left; }
+    td { text-align: right; }
+    tr:last-child td { border-bottom: none; }
+    tr.row-hi { background: rgba(99, 102, 241, 0.22); color: var(--foreground); font-weight: 700; }
+
+    .stage-btn {
+      text-align: left; padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--background); color: var(--foreground); cursor: pointer;
+      font-family: var(--font); transition: all 140ms ease;
+    }
+    .stage-btn:hover { border-color: var(--primary); }
+
+    /* Code map styles */
+    .code-sec {
+      border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
+      background: var(--background); transition: border-color 140ms ease;
+    }
+    .code-sec:hover { border-color: var(--primary); }
+    .code-sec-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 12px; background: var(--content); border-bottom: 1px solid var(--border);
+      font-size: 12px; font-weight: 700;
+    }
+    .code-sec pre {
+      margin: 0; padding: 11px 12px; font-family: var(--mono); font-size: 12px;
+      line-height: 1.55; overflow-x: auto; color: #e2e8f0;
+    }
+    .kw { color: #c084fc; }
+    .ty { color: #38bdf8; }
+    .cm { color: #64748b; }
+    .nu { color: #fbbf24; }
+    .hl { color: #34d399; font-weight: 700; }
+
+    /* Outer-product sub-tile borders */
+    .sub-div-left { border-left: 2.5px dashed var(--warning) !important; }
+    .sub-div-top  { border-top:  2.5px dashed var(--warning) !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <header class="header">
+      <div>
+        <h1>Kernel 7: Warp Tiling (<span class="mono">Block &rarr; Warp &rarr; Sub-tile &rarr; Lane</span>)</h1>
+        <p id="hdr-sub">Lecture 9 / Boehm K10 &bull; Real 32-lane warps (<span class="mono">warp_id = t / 32</span>, <span class="mono">lane_id = t % 32</span>)</p>
+      </div>
+      <div class="controls-row">
+        <div class="ctrl-box">
+          <span class="muted">Preset:</span>
+          <button data-cfg="default" class="pill-btn cfg-btn mono active">H100 Default (64&times;64, it4)</button>
+          <button data-cfg="wm2wn2" class="pill-btn cfg-btn mono">2D Sub-tiles (64&times;64, 2&times;2)</button>
+          <button data-cfg="prob5" class="pill-btn cfg-btn mono">Prob 5 (32&times;64, 16&times;16)</button>
+          <button data-cfg="wide" class="pill-btn cfg-btn mono">Wide Warp (32&times;128, it4)</button>
+        </div>
+        <div class="ctrl-box">
+          <label for="thread-slider" class="muted">Thread <span class="mono">t</span>:</label>
+          <input id="thread-slider" type="range" min="0" max="127" value="6" />
+          <span id="thread-readout" class="mono bold" style="min-width:28px; text-align:right;">6</span>
+          <span id="thread-wl-badge" class="badge c2-tint">W0 L6</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="tabs" role="tablist">
+      <button data-tab="why" class="tab-btn active">1. Why Warp Tiling? (K6 vs K7)</button>
+      <button data-tab="grid" class="tab-btn">2. Grid &amp; Blocks (<span class="mono">blockIdx</span>)</button>
+      <button data-tab="hier" class="tab-btn">3. 4-Level Index Hierarchy</button>
+      <button data-tab="load" class="tab-btn">4. <span class="mono">float4</span> Load Crew</button>
+      <button data-tab="outer" class="tab-btn">5. Inner Loop &amp; Registers</button>
+      <button data-tab="trace" class="tab-btn">6. Full Lifecycle (<span class="mono">C[r][c]</span>)</button>
+      <button data-tab="code" class="tab-btn">7. Annotated <span class="mono">k7_warptile.cu</span></button>
+    </nav>
+
+    <!-- Live Summary Strip -->
+    <section class="stats">
+      <div class="stat-card">
+        <div class="muted">Block &rarr; Warps (<span class="mono">NT</span>)</div>
+        <div id="stat-nt" class="stat-val">128 threads (4 warps)</div>
+        <div id="stat-nt-sub" class="stat-sub">BM=128, BN=128 &rarr; 2&times;2 warp tiles (64&times;64)</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Warp &rarr; Sub-tiles</div>
+        <div id="stat-sub" class="stat-val">1&times;4 sub-tiles (64&times;16)</div>
+        <div id="stat-sub-sub" class="stat-sub">WMITER=1, WNITER=4 &bull; 32 lanes = 8&times;4 patches</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Thread <span class="mono">t</span> Ownership</div>
+        <div id="stat-owns" class="stat-val">W0, L6 &rarr; 4 patches (8&times;4)</div>
+        <div id="stat-owns-sub" class="stat-sub">128 acc + 8 regA + 16 regB = 152 regs</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">SMEM Reads / <span class="mono">k</span> (1 Thread)</div>
+        <div id="stat-smem" class="stat-val">24 floats &rarr; 128 FMAs</div>
+        <div id="stat-smem-sub" class="stat-sub">0.188 SMEM reads/FMA &bull; LDS.128 on A &amp; B</div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 1: WHY WARP TILING (K6 vs K7) ================= -->
+    <section id="panel-why" class="tab-panel card">
+      <div class="card-head">
+        <div>
+          <h2>1. Background: Why Kernel 7 Adds Warp Tiling on Top of Kernel 6</h2>
+          <p>See what <strong>Warp 0 (lanes 0..31)</strong> asks from Shared Memory at one <span class="mono">k</span>-step in K6 vs K7.</p>
+        </div>
+        <div class="controls-row">
+          <button id="why-play" class="pill-btn active">Animate Warp 0 Reads</button>
+          <button id="why-step" class="pill-btn mono">Highlight: <span id="why-phase-lbl" style="margin-left:4px;">ALL (A + B)</span></button>
+        </div>
+      </div>
+
+      <div class="callout">
+        <strong>The Core Problem in Kernel 6:</strong>
+        GPU hardware executes threads in locked groups of 32 called <strong>warps</strong>. In K6, threads are dealt left-to-right across the entire block tile, so Warp 0's 32 threads form a <strong>thin, wide strip</strong> across all <span class="mono">BN</span> columns! Every <span class="mono">k</span>-step, Warp 0 must pull a huge row of <span class="mono">Bs</span> values with little reuse across rows.
+        <strong>Kernel 7's Fix:</strong> Give each warp its own compact 2D <strong>warp tile</strong> (<span class="mono">WM &times; WN</span>). For a fixed warp area <span class="mono">WM &times; WN</span>, making it squarer minimizes <span class="mono">WM + WN</span> (perimeter = unique SMEM values Warp 0 needs per <span class="mono">k</span>-step!) and maximizes hardware SMEM broadcast reuse across the warp's 32 lanes!
+      </div>
+
+      <div class="grid-2">
+        <!-- K6 Flat Warp 0 -->
+        <div class="box stack">
+          <div class="mat-label" style="margin-bottom:0;">
+            <span><span class="badge err-tint">Kernel 6</span> Flat Row-Major Threads (Warp 0 = thin strip)</span>
+            <span id="why-k6-badge" class="badge err-tint">160 unique SMEM values</span>
+          </div>
+          <div style="display:flex; gap:10px; align-items:flex-start; overflow-x:auto;">
+            <div>
+              <div class="cell-hdr" style="margin-bottom:3px;">A col</div>
+              <div id="why-k6-A" class="inline-grid"></div>
+            </div>
+            <div>
+              <div id="why-k6-B-lbl" class="cell-hdr" style="margin-bottom:3px;">B row (unique cols read by Warp 0)</div>
+              <div id="why-k6-B" class="inline-grid" style="margin-bottom:6px;"></div>
+              <div id="why-k6-C" class="inline-grid"></div>
+            </div>
+          </div>
+          <div id="why-k6-desc" class="code-box"></div>
+        </div>
+
+        <!-- K7 Warp Tiled Warp 0 -->
+        <div class="box stack">
+          <div class="mat-label" style="margin-bottom:0;">
+            <span><span class="badge ok-tint">Kernel 7</span> Compact 2D Warp Tile (<span id="why-k7-wdim" class="mono">64&times;64</span>)</span>
+            <span id="why-k7-badge" class="badge ok-tint">128 unique SMEM values</span>
+          </div>
+          <div style="display:flex; gap:10px; align-items:flex-start; overflow-x:auto;">
+            <div>
+              <div class="cell-hdr" style="margin-bottom:3px;">A col</div>
+              <div id="why-k7-A" class="inline-grid"></div>
+            </div>
+            <div>
+              <div id="why-k7-B-lbl" class="cell-hdr" style="margin-bottom:3px;">B row (unique cols read by Warp 0)</div>
+              <div id="why-k7-B" class="inline-grid" style="margin-bottom:6px;"></div>
+              <div id="why-k7-C" class="inline-grid"></div>
+            </div>
+          </div>
+          <div id="why-k7-desc" class="code-box"></div>
+        </div>
+      </div>
+
+      <div class="callout-ok">
+        <strong>Why Sub-tiles (<span class="mono">WMITER &times; WNITER</span>) Exist Inside Each Warp Tile:</strong>
+        A warp tile of <span class="mono">64&times;64</span> has 4,096 elements &mdash; that's <span class="mono">128</span> elements per lane! If each lane owned one single giant <span class="mono">16&times;8</span> patch, lanes would stride far apart in <span class="mono">As</span> and <span class="mono">Bs</span>. Instead, K7 splits the <span class="mono">WM &times; WN</span> warp tile into <span class="mono">WMITER &times; WNITER</span> <strong>sub-tiles</strong> (<span class="mono">WSUBM &times; WSUBN</span>), where each sub-tile is covered by 32 smaller <span class="mono">TM &times; TN</span> patches (one per lane). Each thread keeps all <span class="mono">WMITER &times; WNITER</span> patches in registers and reuses <span class="mono">regA</span> across all <span class="mono">WNITER</span> sub-tiles and <span class="mono">regB</span> across all <span class="mono">WMITER</span> sub-tiles!
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: GRID & BLOCKS ================= -->
+    <section id="panel-grid" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>2. Level 1: How <span class="mono">blockIdx.x</span> &amp; <span class="mono">blockIdx.y</span> Slice Rectangular Matrices</h2>
+          <p>Click any tile in <span class="mono">C</span> to pick a block, then step or play <span class="mono">bk</span> along <span class="mono">K</span>.</p>
+        </div>
+        <div class="controls-row">
+          <button id="grid-bk-step" class="pill-btn active mono">Step bk: <span id="grid-bk-val" style="margin-left:4px;">0</span> / <span id="grid-k-max">48</span></button>
+          <button id="grid-play" class="pill-btn">Play</button>
+        </div>
+      </div>
+
+      <div class="callout">
+        <strong>Same Grid Convention as K4&ndash;K6:</strong>
+        <span class="mono">a2.py</span> launches <span class="mono">grid = (N / BN, M / BM)</span> and <span class="mono">block = (NT, 1, 1)</span> where <span class="mono">NT = 32 * (BM/WM) * (BN/WN)</span>.
+        <span class="mono">blockIdx.x</span> walks across columns (<span class="mono">N</span>), and <span class="mono">blockIdx.y</span> walks down rows (<span class="mono">M</span>). Every block independently walks along <span class="mono">K</span> in steps of <span class="mono">BK</span>.
+      </div>
+
+      <div class="grid-3">
+        <div>
+          <div class="mat-label"><span>Matrix A (<span id="grid-a-dim" class="mono">256&times;48</span>)</span><span id="grid-a-meta" class="mono muted">chunks 128&times;16</span></div>
+          <div id="grid-A" class="box"></div>
+        </div>
+        <div>
+          <div class="mat-label"><span>Matrix B (<span id="grid-b-dim" class="mono">48&times;384</span>)</span><span id="grid-b-meta" class="mono muted">chunks 16&times;128</span></div>
+          <div id="grid-B" class="box"></div>
+        </div>
+        <div>
+          <div class="mat-label"><span>Output C (<span id="grid-c-dim" class="mono">256&times;384</span>)</span><span class="mono muted">grid (3, 2)</span></div>
+          <div id="grid-C" class="box mat-grid-3"></div>
+        </div>
+      </div>
+
+      <div id="grid-explain" class="code-box"></div>
+    </section>
+
+    <!-- ================= TAB 3: 4-LEVEL INDEX HIERARCHY ================= -->
+    <section id="panel-hier" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>3. The 4-Level Index Hierarchy: <span class="mono">threadIdx.x &rarr; Warp &rarr; Sub-tile &rarr; Lane Patch</span></h2>
+          <p>Click any warp tile (left), any patch across sub-tiles (middle, like PDF Fig. 2), or any of the 32 lanes (right). Watch all 3 views stay synchronized!</p>
+        </div>
+        <div class="controls-row">
+          <button id="hier-sweep-warp" class="pill-btn">Sweep Warps</button>
+          <button id="hier-sweep-lane" class="pill-btn active">Sweep 32 Lanes</button>
+          <button id="hier-next-t" class="pill-btn mono">Next t</button>
+        </div>
+      </div>
+
+      <div class="hierarchy-grid">
+        <!-- Pane A: Block Tile -> Warp Tiles -->
+        <div class="box stack">
+          <div class="mat-label" style="margin-bottom:0;">
+            <span><strong>Level 2:</strong> Block Tile (<span id="hier-blk-dim" class="mono">128&times;128</span>)</span>
+            <span id="hier-warp-grid-meta" class="mono muted">2&times;2 warps</span>
+          </div>
+          <div id="hier-block-grid" class="inline-grid" style="gap:6px; width:100%;"></div>
+          <div class="muted" style="font-size:11.5px;">
+            Each box is one <span class="mono">WM&times;WN</span> <strong>warp tile</strong>. Warps are numbered across (<span class="mono">N</span>), then down (<span class="mono">M</span>):<br/>
+            <span class="mono" style="color:var(--chart-2)">warp_id = t / 32</span>
+          </div>
+        </div>
+
+        <!-- Pane B: Warp Tile -> WMITER x WNITER Sub-tiles (PDF Figure 2!) -->
+        <div class="box stack">
+          <div class="mat-label" style="margin-bottom:0;">
+            <span><strong>Level 3:</strong> Warp <span id="hier-wid-lbl" class="mono">0</span> Tile (<span id="hier-w-dim" class="mono">64&times;64</span>)</span>
+            <span id="hier-sub-meta" class="mono muted">1&times;4 sub-tiles</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <div id="hier-warp-grid" class="inline-grid" style="gap:6px;"></div>
+          </div>
+          <div class="muted" style="font-size:11.5px;">
+            Just like <strong>PDF Figure 2</strong>: Lane <span id="hier-lid-lbl" class="mono bold" style="color:var(--success)">6</span> owns <strong>one green patch in EVERY sub-tile</strong> (<span id="hier-num-patches" class="mono">4</span> patches total per thread)!
+          </div>
+        </div>
+
+        <!-- Pane C: Single Sub-tile -> 32 Lanes -->
+        <div class="box stack">
+          <div class="mat-label" style="margin-bottom:0;">
+            <span><strong>Level 4:</strong> One Sub-tile (<span id="hier-sub-dim" class="mono">64&times;16</span>)</span>
+            <span id="hier-lane-meta" class="mono muted">8&times;4 = 32 lanes</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <div id="hier-lane-grid" class="inline-grid" style="gap:3px;"></div>
+          </div>
+          <div class="muted" style="font-size:11.5px;">
+            Inside any sub-tile, the warp's 32 lanes sit across then down by <span class="mono">TM&times;TN</span> patch:<br/>
+            <span class="mono" style="color:var(--success)">lane_id = t % 32</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Live Arithmetic Decoder -->
+      <div class="grid-2">
+        <div class="code-box">
+          <div class="muted bold" style="text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px; font-family:var(--font);">
+            Live Index Decoder for Thread <span id="dec-t" class="mono" style="color:var(--foreground)">6</span>
+          </div>
+          <div id="hier-decode"></div>
+        </div>
+
+        <div class="box stack">
+          <div class="mat-label" style="margin-bottom:0;">
+            <span>All <span id="hier-patch-count" class="mono">4</span> Patches Owned by Thread <span id="dec-t2" class="mono">6</span> (Block-Local Coords)</span>
+            <span class="badge ok-tint">acc[wsub_m*TM + m][wsub_n*TN + n]</span>
+          </div>
+          <div style="max-height:190px; overflow-y:auto;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Sub-tile</th>
+                  <th>Block Rows</th>
+                  <th>Block Cols</th>
+                  <th>acc Rows</th>
+                  <th>acc Cols</th>
+                </tr>
+              </thead>
+              <tbody id="hier-patch-table"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: COOPERATIVE FLOAT4 LOAD CREW ================= -->
+    <section id="panel-load" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>4. Cooperative <span class="mono">float4</span> Load Crew (Decoupled from Warp Tiles!)</h2>
+          <p>To fill <span class="mono">As[BK][BM]</span> and <span class="mono">Bs[BK][BN]</span>, threads ignore warp tiles and act as a flat 1D crew (<span class="mono">idx = t, t + NT, ...</span>).</p>
+        </div>
+        <div class="controls-row">
+          <button id="load-round-step" class="pill-btn active mono">Round: <span id="load-round-val" style="margin-left:4px;">1 / 4</span></button>
+          <button id="load-scatter-step" class="pill-btn mono">Scatter: <span id="load-scatter-val" style="margin-left:4px;">ALL (x,y,z,w)</span></button>
+          <button id="load-play" class="pill-btn">Play Animation</button>
+        </div>
+      </div>
+
+      <div class="callout">
+        <strong>Why Load Indexing Does NOT Use <span class="mono">warp_row</span> or <span class="mono">lane_row</span>:</strong>
+        Global memory loads must be <strong>coalesced</strong> (consecutive threads <span class="mono">t, t+1, t+2, ...</span> reading consecutive 16-byte <span class="mono">float4</span> packets). Using a flat stride loop <span class="mono">for (int idx = t; idx &lt; TOTAL_VECS; idx += NT)</span> guarantees perfect coalescing for EVERY combination of <span class="mono">(BM, BN, BK, WM, WN)</span>!
+      </div>
+
+      <!-- Part 4a: A -> Transposed As -->
+      <div class="box stack" style="background:var(--content);">
+        <div class="mat-label" style="margin-bottom:0;">
+          <span><strong>Part 4a: Global <span class="mono">A</span> (<span id="load-a-shape" class="mono">128&times;16</span>) &rarr; Transposed Shared <span class="mono">As[BK][BM]</span></strong></span>
+          <span id="load-a-meta" class="mono muted">512 float4s &bull; 4 rounds</span>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <div class="mat-label">
+              <span>Zoomed Window of Global <span class="mono">A</span> around thread <span id="load-a-tlbl" class="mono">t</span></span>
+              <span class="badge c1-tint">1 LDG.128 = 4 cols</span>
+            </div>
+            <div class="box"><div id="load-A-glob" class="inline-grid"></div></div>
+          </div>
+
+          <div>
+            <div class="mat-label">
+              <span>Zoomed Window of Transposed <span class="mono">As[BK][BM]</span></span>
+              <span class="badge warn-tint">4 stores down col <span id="load-a-col-lbl">a_row</span></span>
+            </div>
+            <div class="box"><div id="load-As-trans" class="inline-grid"></div></div>
+          </div>
+        </div>
+
+        <div id="load-a-formula" class="code-box"></div>
+      </div>
+
+      <!-- Part 4b: B -> Row-major Bs -->
+      <div class="box stack" style="background:var(--content);">
+        <div class="mat-label" style="margin-bottom:0;">
+          <span><strong>Part 4b: Global <span class="mono">B</span> (<span id="load-b-shape" class="mono">16&times;128</span>) &rarr; Shared <span class="mono">Bs[BK][BN]</span> (Direct <span class="mono">LDG.128 &rarr; STS.128</span>)</strong></span>
+          <span id="load-b-meta" class="mono muted">512 float4s &bull; 4 rounds</span>
+        </div>
+        <div class="box"><div id="load-Bs" class="inline-grid"></div></div>
+        <div id="load-b-formula" class="code-box"></div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: INNER LOOP & REGISTERS ================= -->
+    <section id="panel-outer" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>5. Inner Loop: Multi-Subtile <span class="mono">LDS.128</span> Loads &amp; Register Outer Product</h2>
+          <p>Watch how Thread <span id="outer-t-hdr" class="mono bold">6</span> loads <span class="mono">regA[WMITER*TM]</span> and <span class="mono">regB[WNITER*TN]</span> once per <span class="mono">k</span>-step, then computes ALL sub-tiles in registers.</p>
+        </div>
+        <div class="controls-row">
+          <button id="outer-step-sub" class="pill-btn active mono">Step Sub-tile</button>
+          <button id="outer-step-k" class="pill-btn mono">Next k (<span id="outer-k-val">0</span>/<span id="outer-k-max">15</span>)</button>
+          <button id="outer-play" class="pill-btn">Play</button>
+          <button id="outer-reset" class="pill-btn">Reset</button>
+        </div>
+      </div>
+
+      <div id="outer-tm-callout" class="callout-ok"></div>
+
+      <div class="outer-layout">
+        <div class="stack">
+          <!-- SMEM slices read at step k -->
+          <div class="box stack">
+            <div class="mat-label" style="margin-bottom:0;">
+              <span>SMEM Slices Read by Thread <span id="outer-t-s1" class="mono">6</span> at <span class="mono">k = <span id="outer-k-s1">0</span></span></span>
+              <span id="outer-lds-badge" class="badge ok-tint">LDS.128</span>
+            </div>
+            <div id="outer-smem-reads" class="code-box" style="background:var(--card);"></div>
+          </div>
+
+          <!-- Register Budget Breakdown -->
+          <div class="box stack">
+            <div class="mat-label" style="margin-bottom:0;">
+              <span>Register File Budget (H100 Limit: 255 regs / thread)</span>
+              <span id="outer-reg-status" class="badge ok-tint">Fits cleanly!</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Array</th>
+                  <th>Shape</th>
+                  <th>Count</th>
+                </tr>
+              </thead>
+              <tbody id="outer-reg-table"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Register Outer Product Grid -->
+        <div class="box stack">
+          <div class="mat-label" style="margin-bottom:0;">
+            <span>Register Outer Product: <span class="mono">acc[WMITER*TM][WNITER*TN]</span> (Click any cell!)</span>
+            <span id="outer-reuse-badge" class="badge ok-tint">24 loads &rarr; 128 FMAs</span>
+          </div>
+          <div style="overflow-x:auto;">
+            <div id="outer-reg-grid" class="inline-grid" style="gap:3px; align-items:center;"></div>
+          </div>
+          <div class="legend">
+            <span class="legend-item"><span class="swatch c1-tint"></span><span class="mono">regA</span> (reused across <span class="mono">WNITER</span>)</span>
+            <span class="legend-item"><span class="swatch c3-tint"></span><span class="mono">regB</span> (reused across <span class="mono">WMITER</span>)</span>
+            <span class="legend-item"><span class="swatch warn-tint"></span>Active sub-tile <span class="mono">(wsub_m, wsub_n)</span></span>
+          </div>
+          <div id="outer-eq" class="code-box" style="background:var(--card);"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 6: END-TO-END TRACE ================= -->
+    <section id="panel-trace" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>6. End-to-End Lifecycle: Follow Any Global Element <span class="mono">C[r][c]</span></h2>
+          <p>Reverse-decode any <span class="mono">(r, c)</span> down to <span class="mono">blockIdx</span>, <span class="mono">warp_id</span>, <span class="mono">(wsub_m, wsub_n)</span>, <span class="mono">lane_id</span>, <span class="mono">t</span>, and <span class="mono">acc[i][j]</span> (perfect for Problem 5 &amp; Problem 7!).</p>
+        </div>
+        <div class="controls-row">
+          <div class="ctrl-box">
+            <span class="mono muted">r=</span>
+            <input id="trace-r" type="range" min="0" max="255" value="10" style="width:76px;" />
+            <span id="trace-r-val" class="mono bold" style="min-width:26px;">10</span>
+          </div>
+          <div class="ctrl-box">
+            <span class="mono muted">c=</span>
+            <input id="trace-c" type="range" min="0" max="383" value="154" style="width:76px;" />
+            <span id="trace-c-val" class="mono bold" style="min-width:26px;">154</span>
+          </div>
+          <button id="trace-preset-btn" class="pill-btn mono">Jump: Fig. 2 Lane 6</button>
+          <button id="trace-play" class="pill-btn active">Play 7 Stages</button>
+        </div>
+      </div>
+
+      <div id="trace-coords" class="coords-grid"></div>
+      <div id="trace-stages" class="stages-grid"></div>
+      <div id="trace-detail" class="code-box"></div>
+    </section>
+
+    <!-- ================= TAB 7: ANNOTATED CODE MAP ================= -->
+    <section id="panel-code" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>7. Annotated <span class="mono">k7_warptile.cu</span> — Every Index Line Mapped to the Animations</h2>
+          <p>Read the CUDA kernel top-to-bottom after walking through Tabs 1&ndash;6. Click any button to jump directly to its visual tab.</p>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Compile-Time Geometry Macros (<span class="mono">NT, WMITER, WSUBM, WSUBN</span>)</span>
+            <button class="pill-btn" onclick="jumpTab('hier')">View in Tab 3 &rarr;</button>
+          </div>
+<pre><span class="kw">#define</span> NT     (<span class="nu">32</span> * (BM / WM) * (BN / WN))            <span class="cm">// 32 threads per warp tile</span>
+<span class="kw">#define</span> WMITER ((WM * WN) / (<span class="nu">32</span> * TM * TN * WNITER))  <span class="cm">// sub-tiles vertically inside 1 warp tile</span>
+<span class="kw">#define</span> WSUBM  (WM / WMITER)                           <span class="cm">// height of 1 sub-tile (32 patches total)</span>
+<span class="kw">#define</span> WSUBN  (WN / WNITER)                           <span class="cm">// width  of 1 sub-tile (32 patches total)</span></pre>
+        </div>
+
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 1 — Shared Memory &amp; Level 1 Block Coordinates (<span class="mono">blockIdx.x, blockIdx.y</span>)</span>
+            <button class="pill-btn" onclick="jumpTab('grid')">View in Tab 2 &rarr;</button>
+          </div>
+<pre><span class="kw">alignas</span>(<span class="nu">16</span>) __shared__ <span class="ty">float</span> <span class="hl">As[BK][BM]</span>;   <span class="cm">// A stored TRANSPOSED: As[k][m]</span>
+<span class="kw">alignas</span>(<span class="nu">16</span>) __shared__ <span class="ty">float</span> <span class="hl">Bs[BK][BN]</span>;   <span class="cm">// B stored row-major:  Bs[k][n]</span>
+
+<span class="kw">const</span> <span class="ty">int</span> block_row = blockIdx.y * BM;     <span class="cm">// grid.y = M/BM -> walks rows of A &amp; C</span>
+<span class="kw">const</span> <span class="ty">int</span> block_col = blockIdx.x * BN;     <span class="cm">// grid.x = N/BN -> walks cols of B &amp; C</span></pre>
+        </div>
+
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 2 — Levels 2 &amp; 4: <span class="mono">threadIdx.x &rarr; Warp Tile &rarr; Lane Patch</span></span>
+            <button class="pill-btn" onclick="jumpTab('hier')">View in Tab 3 &rarr;</button>
+          </div>
+<pre><span class="kw">const</span> <span class="ty">int</span> t       = threadIdx.x;                  <span class="cm">// 0 .. NT - 1</span>
+<span class="kw">const</span> <span class="ty">int</span> <span class="hl">warp_id</span> = t / <span class="nu">32</span>;                       <span class="cm">// which warp tile inside the block</span>
+<span class="kw">const</span> <span class="ty">int</span> <span class="hl">lane_id</span> = t % <span class="nu">32</span>;                       <span class="cm">// lane 0 .. 31 inside this warp</span>
+
+<span class="kw">constexpr</span> <span class="ty">int</span> WARPS_PER_ROW = BN / WN;
+<span class="kw">const</span> <span class="ty">int</span> <span class="hl">warp_row</span> = (warp_id / WARPS_PER_ROW) * WM;
+<span class="kw">const</span> <span class="ty">int</span> <span class="hl">warp_col</span> = (warp_id % WARPS_PER_ROW) * WN;
+
+<span class="kw">constexpr</span> <span class="ty">int</span> LANES_PER_ROW = WSUBN / TN;         <span class="cm">// patches across one sub-tile row</span>
+<span class="kw">const</span> <span class="ty">int</span> <span class="hl">lane_row</span> = (lane_id / LANES_PER_ROW) * TM;
+<span class="kw">const</span> <span class="ty">int</span> <span class="hl">lane_col</span> = (lane_id % LANES_PER_ROW) * TN;</pre>
+        </div>
+
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 3 — Decoupled Cooperative <span class="mono">float4</span> Load Crew (<span class="mono">A &rarr; As</span> transposed, <span class="mono">B &rarr; Bs</span>)</span>
+            <button class="pill-btn" onclick="jumpTab('load')">View in Tab 4 &rarr;</button>
+          </div>
+<pre><span class="kw">for</span> (<span class="ty">int</span> idx = t; idx &lt; (BM * BK) / <span class="nu">4</span>; idx += NT) {
+    <span class="kw">const</span> <span class="ty">int</span> a_row = idx / (BK / <span class="nu">4</span>);
+    <span class="kw">const</span> <span class="ty">int</span> a_col = (idx % (BK / <span class="nu">4</span>)) * <span class="nu">4</span>;
+    <span class="kw">const</span> <span class="ty">float4</span> tmp = <span class="kw">reinterpret_cast</span>&lt;<span class="kw">const</span> <span class="ty">float4</span>*&gt;(&amp;A[(block_row + a_row) * K + (bk + a_col)])[<span class="nu">0</span>];
+    <span class="hl">As[a_col + 0][a_row] = tmp.x;</span>  <span class="hl">As[a_col + 1][a_row] = tmp.y;</span>
+    <span class="hl">As[a_col + 2][a_row] = tmp.z;</span>  <span class="hl">As[a_col + 3][a_row] = tmp.w;</span>
+}
+<span class="kw">for</span> (<span class="ty">int</span> idx = t; idx &lt; (BK * BN) / <span class="nu">4</span>; idx += NT) {
+    <span class="kw">const</span> <span class="ty">int</span> b_row = idx / (BN / <span class="nu">4</span>);
+    <span class="kw">const</span> <span class="ty">int</span> b_col = (idx % (BN / <span class="nu">4</span>)) * <span class="nu">4</span>;
+    <span class="hl">reinterpret_cast&lt;float4*&gt;(&amp;Bs[b_row][b_col])[0]</span> =
+        <span class="kw">reinterpret_cast</span>&lt;<span class="kw">const</span> <span class="ty">float4</span>*&gt;(&amp;B[(bk + b_row) * N + (block_col + b_col)])[<span class="nu">0</span>];
+}
+__syncthreads();</pre>
+        </div>
+
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 4 — Inner Loop: Multi-Subtile SMEM Reads + Register Outer Product</span>
+            <button class="pill-btn" onclick="jumpTab('outer')">View in Tab 5 &rarr;</button>
+          </div>
+<pre><span class="kw">for</span> (<span class="ty">int</span> k = <span class="nu">0</span>; k &lt; BK; ++k) {
+    <span class="cm">// Load WMITER slices of A (float4 if TM % 4 == 0, else safe scalar!)</span>
+    <span class="kw">for</span> (<span class="ty">int</span> wsub_m = <span class="nu">0</span>; wsub_m &lt; WMITER; ++wsub_m) {
+        <span class="kw">const</span> <span class="ty">int</span> a_row_base = warp_row + wsub_m * WSUBM + lane_row;
+        <span class="kw">if constexpr</span> (TM % <span class="nu">4</span> == <span class="nu">0</span>) {
+            <span class="kw">for</span> (<span class="ty">int</span> m = <span class="nu">0</span>; m &lt; TM; m += <span class="nu">4</span>) {
+                <span class="kw">const</span> <span class="ty">float4</span> v = <span class="hl">reinterpret_cast&lt;const float4*&gt;(&amp;As[k][a_row_base + m])[0]</span>;
+                regA[wsub_m*TM+m+<span class="nu">0</span>]=v.x; regA[wsub_m*TM+m+<span class="nu">1</span>]=v.y; regA[wsub_m*TM+m+<span class="nu">2</span>]=v.z; regA[wsub_m*TM+m+<span class="nu">3</span>]=v.w;
+            }
+        } <span class="kw">else</span> {
+            <span class="kw">for</span> (<span class="ty">int</span> m = <span class="nu">0</span>; m &lt; TM; ++m) regA[wsub_m*TM + m] = As[k][a_row_base + m];
+        }
+    }
+    <span class="cm">// Load WNITER slices of B (TN is always a multiple of 4 -> always LDS.128!)</span>
+    <span class="kw">for</span> (<span class="ty">int</span> wsub_n = <span class="nu">0</span>; wsub_n &lt; WNITER; ++wsub_n) {
+        <span class="kw">const</span> <span class="ty">int</span> b_col_base = warp_col + wsub_n * WSUBN + lane_col;
+        <span class="kw">for</span> (<span class="ty">int</span> n = <span class="nu">0</span>; n &lt; TN; n += <span class="nu">4</span>) {
+            <span class="kw">const</span> <span class="ty">float4</span> v = <span class="hl">reinterpret_cast&lt;const float4*&gt;(&amp;Bs[k][b_col_base + n])[0]</span>;
+            regB[wsub_n*TN+n+<span class="nu">0</span>]=v.x; regB[wsub_n*TN+n+<span class="nu">1</span>]=v.y; regB[wsub_n*TN+n+<span class="nu">2</span>]=v.z; regB[wsub_n*TN+n+<span class="nu">3</span>]=v.w;
+        }
+    }
+    <span class="cm">// Outer product across all WMITER x WNITER sub-tiles purely in registers!</span>
+    <span class="kw">for</span> (<span class="ty">int</span> wsub_m = <span class="nu">0</span>; wsub_m &lt; WMITER; ++wsub_m)
+      <span class="kw">for</span> (<span class="ty">int</span> wsub_n = <span class="nu">0</span>; wsub_n &lt; WNITER; ++wsub_n)
+        <span class="kw">for</span> (<span class="ty">int</span> m = <span class="nu">0</span>; m &lt; TM; ++m)
+          <span class="kw">for</span> (<span class="ty">int</span> n = <span class="nu">0</span>; n &lt; TN; ++n)
+            <span class="hl">acc[wsub_m*TM + m][wsub_n*TN + n] += regA[wsub_m*TM + m] * regB[wsub_n*TN + n];</span>
+}
+__syncthreads();</pre>
+        </div>
+
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 5 — Vectorized Global Write-Back (<span class="mono">STG.128</span> Across All <span class="mono">WMITER &times; WNITER</span> Patches)</span>
+            <button class="pill-btn" onclick="jumpTab('trace')">View in Tab 6 &rarr;</button>
+          </div>
+<pre><span class="kw">for</span> (<span class="ty">int</span> wsub_m = <span class="nu">0</span>; wsub_m &lt; WMITER; ++wsub_m) {
+    <span class="kw">const</span> <span class="ty">int</span> c_row_base = block_row + warp_row + wsub_m * WSUBM + lane_row;
+    <span class="kw">for</span> (<span class="ty">int</span> wsub_n = <span class="nu">0</span>; wsub_n &lt; WNITER; ++wsub_n) {
+        <span class="kw">const</span> <span class="ty">int</span> c_col_base = block_col + warp_col + wsub_n * WSUBN + lane_col;
+        <span class="kw">for</span> (<span class="ty">int</span> m = <span class="nu">0</span>; m &lt; TM; ++m)
+            <span class="kw">for</span> (<span class="ty">int</span> n = <span class="nu">0</span>; n &lt; TN; n += <span class="nu">4</span>)
+                <span class="hl">reinterpret_cast&lt;float4*&gt;(&amp;C[(c_row_base + m)*N + (c_col_base + n)])[0]</span> =
+                    make_float4(acc[wsub_m*TM+m][wsub_n*TN+n+<span class="nu">0</span>], acc[wsub_m*TM+m][wsub_n*TN+n+<span class="nu">1</span>],
+                                acc[wsub_m*TM+m][wsub_n*TN+n+<span class="nu">2</span>], acc[wsub_m*TM+m][wsub_n*TN+n+<span class="nu">3</span>]);
+    }
+}</pre>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // Presets (all use REAL 32-lane warps so t/32 and t%32 match CUDA exactly!)
+    // =========================================================================
+    const PRESETS = {
+      default: {
+        name: "H100 Default (Lecture 9 / Fig. 2)",
+        BM: 128, BN: 128, BK: 16, WM: 64, WN: 64, WNITER: 4, TM: 8, TN: 4,
+        sampleTrace: { r: 10, c: 154, label: "Jump: Fig. 2 Lane 6" }
+      },
+      wm2wn2: {
+        name: "2D Sub-tiles (WMITER=2, WNITER=2)",
+        BM: 128, BN: 128, BK: 16, WM: 64, WN: 64, WNITER: 2, TM: 8, TN: 4,
+        sampleTrace: { r: 42, c: 170, label: "Jump: Sub-tile (1,1)" }
+      },
+      prob5: {
+        name: "Problem 5 (32x64, 16x16 warps, TM=2)",
+        BM: 32, BN: 64, BK: 8, WM: 16, WN: 16, WNITER: 1, TM: 2, TN: 4,
+        sampleTrace: { r: 21, c: 37, label: "Jump: Prob 5(c) (21,37)" }
+      },
+      wide: {
+        name: "Wide Warp (32x128, 4x1 warps)",
+        BM: 128, BN: 128, BK: 16, WM: 32, WN: 128, WNITER: 4, TM: 8, TN: 4,
+        sampleTrace: { r: 75, c: 220, label: "Jump: Warp 2 Lane 9" }
+      }
+    };
+
+    const state = {
+      cfgKey: "default",
+      tab: "why",
+      t: 6,
+      bx: 1, by: 0, bkStep: 0,
+      whyPhase: 0,         // 0=ALL, 1=A only, 2=B only
+      loadRound: 0,
+      loadScatter: -1,     // -1=ALL, 0..3=x,y,z,w
+      outerK: 0,
+      outerSubIdx: 0,
+      outerCellM: 0,
+      outerCellN: 0,
+      traceR: 10,
+      traceC: 154,
+      traceStage: 0,
+      timers: {}
+    };
+
+    function getParams() {
+      const p = PRESETS[state.cfgKey];
+      const warpsM = p.BM / p.WM;
+      const warpsN = p.BN / p.WN;
+      const numWarps = warpsM * warpsN;
+      const NT = 32 * numWarps;
+      const WMITER = (p.WM * p.WN) / (32 * p.TM * p.TN * p.WNITER);
+      const WSUBM = p.WM / WMITER;
+      const WSUBN = p.WN / p.WNITER;
+      const lanesM = WSUBM / p.TM;
+      const lanesN = WSUBN / p.TN;
+      // Toy rectangular global matrix: 2 block rows x 3 block cols, 3 K-chunks
+      const M = p.BM * 2;
+      const K = p.BK * 3;
+      const N = p.BN * 3;
+      return { ...p, warpsM, warpsN, numWarps, NT, WMITER, WSUBM, WSUBN, lanesM, lanesN, M, K, N };
+    }
+
+    function decodeThread(t, P) {
+      const warpId = Math.floor(t / 32);
+      const laneId = t % 32;
+      const warpRowIdx = Math.floor(warpId / P.warpsN);
+      const warpColIdx = warpId % P.warpsN;
+      const warpRow = warpRowIdx * P.WM;
+      const warpCol = warpColIdx * P.WN;
+      const laneRowIdx = Math.floor(laneId / P.lanesN);
+      const laneColIdx = laneId % P.lanesN;
+      const laneRow = laneRowIdx * P.TM;
+      const laneCol = laneColIdx * P.TN;
+      return { warpId, laneId, warpRowIdx, warpColIdx, warpRow, warpCol, laneRowIdx, laneColIdx, laneRow, laneCol };
+    }
+
+    function stopTimer(name) {
+      if (state.timers[name]) { clearInterval(state.timers[name]); state.timers[name] = null; }
+    }
+    function stopAllTimers() {
+      Object.keys(state.timers).forEach(stopTimer);
+      ["why-play", "grid-play", "hier-sweep-warp", "hier-sweep-lane", "load-play", "outer-play", "trace-play"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove("active");
+      });
+    }
+
+    function jumpTab(tabName) {
+      stopAllTimers();
+      state.tab = tabName;
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tabName));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("hidden", p.id !== "panel-" + tabName));
+      renderAll();
+    }
+    window.jumpTab = jumpTab;
+
+    // =========================================================================
+    // Header & Summary Stats
+    // =========================================================================
+    function renderHeaderStats() {
+      const P = getParams();
+      if (state.t >= P.NT) state.t = P.NT - 1;
+      const d = decodeThread(state.t, P);
+
+      const slider = document.getElementById("thread-slider");
+      slider.max = P.NT - 1;
+      slider.value = state.t;
+      document.getElementById("thread-readout").textContent = state.t;
+      document.getElementById("thread-wl-badge").textContent = `W${d.warpId} L${d.laneId}`;
+
+      const numPatches = P.WMITER * P.WNITER;
+      const accCount = P.WMITER * P.TM * P.WNITER * P.TN;
+      const regACount = P.WMITER * P.TM;
+      const regBCount = P.WNITER * P.TN;
+      const totalRegs = accCount + regACount + regBCount;
+      const smemPerFma = ((regACount + regBCount) / accCount).toFixed(3);
+
+      document.getElementById("stat-nt").textContent = `${P.NT} threads (${P.numWarps} warps)`;
+      document.getElementById("stat-nt-sub").textContent =
+        `BM=${P.BM}, BN=${P.BN} → ${P.warpsM}×${P.warpsN} warp tiles (${P.WM}×${P.WN})`;
+
+      document.getElementById("stat-sub").textContent = `${P.WMITER}×${P.WNITER} sub-tiles (${P.WSUBM}×${P.WSUBN})`;
+      document.getElementById("stat-sub-sub").textContent =
+        `WMITER=${P.WMITER}, WNITER=${P.WNITER} • 32 lanes = ${P.lanesM}×${P.lanesN} patches`;
+
+      document.getElementById("stat-owns").textContent = `W${d.warpId}, L${d.laneId} → ${numPatches} patches (${P.TM}×${P.TN})`;
+      document.getElementById("stat-owns-sub").textContent =
+        `${accCount} acc + ${regACount} regA + ${regBCount} regB = ${totalRegs} regs`;
+
+      const aLdsLabel = (P.TM % 4 === 0) ? "LDS.128 on A & B" : `scalar A (TM=${P.TM}), LDS.128 B`;
+      document.getElementById("stat-smem").textContent = `${regACount + regBCount} floats → ${accCount} FMAs`;
+      document.getElementById("stat-smem-sub").textContent = `${smemPerFma} SMEM reads/FMA • ${aLdsLabel}`;
+    }
+
+    // =========================================================================
+    // TAB 1: Why Warp Tiling? (K6 vs K7 Warp 0 Comparison)
+    // =========================================================================
+    function renderWhyTab() {
+      const P = getParams();
+      const showA = state.whyPhase === 0 || state.whyPhase === 1;
+      const showB = state.whyPhase === 0 || state.whyPhase === 2;
+      document.getElementById("why-phase-lbl").textContent =
+        state.whyPhase === 0 ? "ALL (A + B)" : (state.whyPhase === 1 ? "A column only" : "B row only");
+
+      // Effective patch per thread if K6 had the same NT threads
+      const effTM = P.WMITER * P.TM;
+      const effTN = P.WNITER * P.TN;
+      const k6PatchesM = P.BM / effTM;
+      const k6PatchesN = P.BN / effTN;
+      // Warp 0 in K6 = threads 0..31 laid out row-major across k6PatchesN columns
+      const k6W0Rows = Math.min(k6PatchesM, Math.ceil(32 / k6PatchesN));
+      const k6W0Cols = Math.min(k6PatchesN, 32);
+      const k6UniqueA = k6W0Rows * effTM;
+      const k6UniqueB = k6W0Cols * effTN;
+      const k6Total = k6UniqueA + k6UniqueB;
+
+      // Warp 0 in K7 = WM x WN
+      const k7UniqueA = P.WM;
+      const k7UniqueB = P.WN;
+      const k7Total = k7UniqueA + k7UniqueB;
+
+      document.getElementById("why-k6-badge").textContent = `${k6UniqueA} A + ${k6UniqueB} B = ${k6Total} SMEM floats`;
+      document.getElementById("why-k7-wdim").textContent = `${P.WM}×${P.WN}`;
+      document.getElementById("why-k7-badge").textContent = `${k7UniqueA} A + ${k7UniqueB} B = ${k7Total} SMEM floats`;
+      document.getElementById("why-k7-badge").className = "badge " + (k7Total <= k6Total ? "ok-tint" : "warn-tint");
+
+      // Render K6 grid (in units of effTM x effTN patches)
+      const cellSzK6 = Math.max(14, Math.min(26, Math.floor(240 / Math.max(k6PatchesM, k6PatchesN))));
+      const k6A = document.getElementById("why-k6-A");
+      k6A.style.gridTemplateColumns = `${cellSzK6}px`;
+      k6A.innerHTML = "";
+      for (let r = 0; r < k6PatchesM; r++) {
+        const hit = showA && r < k6W0Rows;
+        const c = document.createElement("div");
+        c.className = "cell " + (hit ? "c1-tint bold" : "cell-muted");
+        c.style.width = cellSzK6 + "px"; c.style.height = cellSzK6 + "px";
+        c.style.fontSize = "9px";
+        c.textContent = hit ? effTM : "";
+        c.title = `Rows ${r*effTM}..${(r+1)*effTM-1}`;
+        k6A.appendChild(c);
+      }
+
+      const k6B = document.getElementById("why-k6-B");
+      k6B.style.gridTemplateColumns = `repeat(${k6PatchesN}, ${cellSzK6}px)`;
+      k6B.innerHTML = "";
+      for (let col = 0; col < k6PatchesN; col++) {
+        const hit = showB && col < k6W0Cols;
+        const c = document.createElement("div");
+        c.className = "cell " + (hit ? "c3-tint bold" : "cell-muted");
+        c.style.width = cellSzK6 + "px"; c.style.height = cellSzK6 + "px";
+        c.style.fontSize = "9px";
+        c.textContent = hit ? effTN : "";
+        k6B.appendChild(c);
+      }
+
+      const k6C = document.getElementById("why-k6-C");
+      k6C.style.gridTemplateColumns = `repeat(${k6PatchesN}, ${cellSzK6}px)`;
+      k6C.innerHTML = "";
+      for (let r = 0; r < k6PatchesM; r++) {
+        for (let col = 0; col < k6PatchesN; col++) {
+          const tid = r * k6PatchesN + col;
+          const isW0 = tid < 32;
+          const c = document.createElement("div");
+          c.className = "cell " + (isW0 ? "err-tint bold" : "cell-muted");
+          c.style.width = cellSzK6 + "px"; c.style.height = cellSzK6 + "px";
+          c.style.fontSize = "8.5px";
+          c.textContent = isW0 ? tid : "";
+          c.title = `K6 Thread ${tid} (Warp ${Math.floor(tid/32)})`;
+          k6C.appendChild(c);
+        }
+      }
+
+      document.getElementById("why-k6-desc").innerHTML =
+        `<div><span class="muted">Warp 0 footprint:</span> <span style="color:var(--error);font-weight:700">${k6UniqueA} rows &times; ${k6UniqueB} cols</span> (${k6W0Rows}&times;${k6W0Cols} patches of ${effTM}&times;${effTN})</div>` +
+        `<div><span class="muted">Unique SMEM / k:</span> <span style="color:var(--chart-1)">${k6UniqueA} A</span> + <span style="color:var(--chart-3)">${k6UniqueB} B</span> = <strong>${k6Total} floats</strong></div>` +
+        `<div class="muted">A-broadcast reuse: ${k6W0Cols}&times; &bull; B-broadcast reuse: ${k6W0Rows}&times;</div>`;
+
+      // Render K7 grid in units of TM x TN patches (or coarser blocks if huge)
+      const k7GridM = P.BM / Math.max(P.TM, 4);
+      const k7GridN = P.BN / Math.max(P.TN, 4);
+      const unitM = Math.max(P.TM, 4);
+      const unitN = Math.max(P.TN, 4);
+      const w0UnitsM = P.WM / unitM;
+      const w0UnitsN = P.WN / unitN;
+      const cellSzK7 = Math.max(12, Math.min(24, Math.floor(240 / Math.max(k7GridM, k7GridN))));
+
+      const k7A = document.getElementById("why-k7-A");
+      k7A.style.gridTemplateColumns = `${cellSzK7}px`;
+      k7A.innerHTML = "";
+      for (let r = 0; r < k7GridM; r++) {
+        const hit = showA && r < w0UnitsM;
+        const c = document.createElement("div");
+        c.className = "cell " + (hit ? "c1-tint bold" : "cell-muted");
+        c.style.width = cellSzK7 + "px"; c.style.height = cellSzK7 + "px";
+        c.style.fontSize = "8.5px";
+        c.textContent = hit ? unitM : "";
+        k7A.appendChild(c);
+      }
+
+      const k7B = document.getElementById("why-k7-B");
+      k7B.style.gridTemplateColumns = `repeat(${k7GridN}, ${cellSzK7}px)`;
+      k7B.innerHTML = "";
+      for (let col = 0; col < k7GridN; col++) {
+        const hit = showB && col < w0UnitsN;
+        const c = document.createElement("div");
+        c.className = "cell " + (hit ? "c3-tint bold" : "cell-muted");
+        c.style.width = cellSzK7 + "px"; c.style.height = cellSzK7 + "px";
+        c.style.fontSize = "8.5px";
+        c.textContent = hit ? unitN : "";
+        k7B.appendChild(c);
+      }
+
+      const k7C = document.getElementById("why-k7-C");
+      k7C.style.gridTemplateColumns = `repeat(${k7GridN}, ${cellSzK7}px)`;
+      k7C.innerHTML = "";
+      for (let r = 0; r < k7GridM; r++) {
+        for (let col = 0; col < k7GridN; col++) {
+          const wr = Math.floor((r * unitM) / P.WM);
+          const wc = Math.floor((col * unitN) / P.WN);
+          const wid = wr * P.warpsN + wc;
+          const isW0 = wid === 0;
+          const c = document.createElement("div");
+          c.className = "cell " + (isW0 ? "ok-tint bold" : "cell-muted");
+          c.style.width = cellSzK7 + "px"; c.style.height = cellSzK7 + "px";
+          c.style.fontSize = "8.5px";
+          if (isW0 && r === 0 && col === 0) c.textContent = "W0";
+          else if (!isW0 && (r * unitM) % P.WM === 0 && (col * unitN) % P.WN === 0) c.textContent = "W" + wid;
+          c.title = `Warp ${wid} tile (rows ${wr*P.WM}..${(wr+1)*P.WM-1}, cols ${wc*P.WN}..${(wc+1)*P.WN-1})`;
+          k7C.appendChild(c);
+        }
+      }
+
+      const diffPct = Math.round((1 - k7Total / k6Total) * 100);
+      const verdict = diffPct > 0
+        ? `<span style="color:var(--success);font-weight:700">${diffPct}% fewer unique SMEM values than K6!</span>`
+        : (diffPct === 0
+          ? `<span style="color:var(--warning);font-weight:700">Same perimeter as K6 — try 64&times;64 (square) to minimize WM+WN!</span>`
+          : `<span style="color:var(--warning);font-weight:700">Wider warp tile increases WM+WN — AM-GM favors WM &approx; WN!</span>`);
+
+      document.getElementById("why-k7-desc").innerHTML =
+        `<div><span class="muted">Warp 0 footprint:</span> <span style="color:var(--success);font-weight:700">${P.WM} rows &times; ${P.WN} cols</span> (compact 2D warp tile)</div>` +
+        `<div><span class="muted">Unique SMEM / k:</span> <span style="color:var(--chart-1)">${k7UniqueA} A</span> + <span style="color:var(--chart-3)">${k7UniqueB} B</span> = <strong>${k7Total} floats</strong></div>` +
+        `<div>${verdict}</div>`;
+    }
+
+    // =========================================================================
+    // TAB 2: Grid & Blocks
+    // =========================================================================
+    function renderGridTab() {
+      const P = getParams();
+      const numBk = P.K / P.BK;
+      const bk = state.bkStep * P.BK;
+
+      document.getElementById("grid-bk-val").textContent = bk;
+      document.getElementById("grid-k-max").textContent = P.K;
+      document.getElementById("grid-a-dim").textContent = `${P.M}×${P.K}`;
+      document.getElementById("grid-b-dim").textContent = `${P.K}×${P.N}`;
+      document.getElementById("grid-c-dim").textContent = `${P.M}×${P.N}`;
+      document.getElementById("grid-a-meta").textContent = `chunks ${P.BM}×${P.BK}`;
+      document.getElementById("grid-b-meta").textContent = `chunks ${P.BK}×${P.BN}`;
+
+      // Matrix A (2 block-rows x 3 bk-chunks)
+      const gA = document.getElementById("grid-A");
+      gA.innerHTML = "";
+      const innerA = document.createElement("div");
+      innerA.style.display = "grid";
+      innerA.style.gridTemplateColumns = `repeat(${numBk}, 1fr)`;
+      innerA.style.gap = "8px";
+      for (let r = 0; r < 2; r++) {
+        for (let k = 0; k < numBk; k++) {
+          const active = (r === state.by && k === state.bkStep);
+          const sameRow = (r === state.by);
+          const d = document.createElement("div");
+          d.className = "cell cell-col h-blk " + (active ? "c1-tint cell-pulse bold" : (sameRow ? "soft-tint" : "cell-muted"));
+          d.innerHTML = `<span>A[r${r*P.BM}..]</span><span class="muted" style="font-size:10px">bk=${k*P.BK}</span>`;
+          innerA.appendChild(d);
+        }
+      }
+      gA.appendChild(innerA);
+
+      // Matrix B (3 bk-chunks x 3 block-cols)
+      const gB = document.getElementById("grid-B");
+      gB.innerHTML = "";
+      const innerB = document.createElement("div");
+      innerB.style.display = "grid";
+      innerB.style.gridTemplateColumns = `repeat(3, 1fr)`;
+      innerB.style.gap = "8px";
+      for (let k = 0; k < numBk; k++) {
+        for (let c = 0; c < 3; c++) {
+          const active = (k === state.bkStep && c === state.bx);
+          const sameCol = (c === state.bx);
+          const d = document.createElement("div");
+          d.className = "cell cell-col " + (active ? "c3-tint cell-pulse-ok bold" : (sameCol ? "soft-tint" : "cell-muted"));
+          d.style.height = "46px";
+          d.innerHTML = `<span>B[k${k*P.BK}..]</span><span class="muted" style="font-size:10px">c${c*P.BN}</span>`;
+          innerB.appendChild(d);
+        }
+      }
+      gB.appendChild(innerB);
+
+      // Output C (2 x 3 blocks)
+      const gC = document.getElementById("grid-C");
+      gC.innerHTML = "";
+      for (let by = 0; by < 2; by++) {
+        for (let bx = 0; bx < 3; bx++) {
+          const sel = (bx === state.bx && by === state.by);
+          const d = document.createElement("div");
+          d.className = "cell cell-col cell-click h-blk " + (sel ? "accent-tint cell-pulse" : "cell-muted");
+          d.innerHTML = `<span>bx=${bx}, by=${by}</span><span class="muted" style="font-size:10px">r${by*P.BM}..${(by+1)*P.BM-1}<br/>c${bx*P.BN}..${(bx+1)*P.BN-1}</span>`;
+          d.onclick = () => { state.bx = bx; state.by = by; renderGridTab(); };
+          gC.appendChild(d);
+        }
+      }
+
+      const brow = state.by * P.BM, bcol = state.bx * P.BN;
+      document.getElementById("grid-explain").innerHTML =
+        `<div><span class="kw">block_row</span> = blockIdx.y * BM = ${state.by} * ${P.BM} = <span class="hl">${brow}</span> &nbsp;|&nbsp; <span class="kw">block_col</span> = blockIdx.x * BN = ${state.bx} * ${P.BN} = <span class="hl">${bcol}</span></div>` +
+        `<div>At <span class="nu">bk = ${bk}</span>: all <span class="hl">${P.NT} threads (${P.numWarps} warps)</span> cooperatively load <span style="color:var(--chart-1)">A[${brow}..${brow+P.BM-1}][${bk}..${bk+P.BK-1}]</span> &rarr; <span class="mono">As[${P.BK}][${P.BM}]</span> and <span style="color:var(--chart-3)">B[${bk}..${bk+P.BK-1}][${bcol}..${bcol+P.BN-1}]</span> &rarr; <span class="mono">Bs[${P.BK}][${P.BN}]</span>, then accumulate into <span style="color:var(--chart-2)">C[${brow}..${brow+P.BM-1}][${bcol}..${bcol+P.BN-1}]</span>.</div>`;
+    }
+
+    // =========================================================================
+    // TAB 3: 4-Level Index Hierarchy
+    // =========================================================================
+    function renderHierTab() {
+      const P = getParams();
+      const d = decodeThread(state.t, P);
+
+      document.getElementById("hier-blk-dim").textContent = `${P.BM}×${P.BN}`;
+      document.getElementById("hier-warp-grid-meta").textContent = `${P.warpsM}×${P.warpsN} warps`;
+      document.getElementById("hier-wid-lbl").textContent = d.warpId;
+      document.getElementById("hier-w-dim").textContent = `${P.WM}×${P.WN}`;
+      document.getElementById("hier-sub-meta").textContent = `${P.WMITER}×${P.WNITER} sub-tiles (${P.WSUBM}×${P.WSUBN})`;
+      document.getElementById("hier-lid-lbl").textContent = d.laneId;
+      document.getElementById("hier-num-patches").textContent = P.WMITER * P.WNITER;
+      document.getElementById("hier-sub-dim").textContent = `${P.WSUBM}×${P.WSUBN}`;
+      document.getElementById("hier-lane-meta").textContent = `${P.lanesM}×${P.lanesN} = 32 lanes`;
+      document.getElementById("dec-t").textContent = state.t;
+      document.getElementById("dec-t2").textContent = state.t;
+      document.getElementById("hier-patch-count").textContent = P.WMITER * P.WNITER;
+
+      // Pane A: Block Tile -> Warp Tiles
+      const blkGrid = document.getElementById("hier-block-grid");
+      blkGrid.style.gridTemplateColumns = `repeat(${P.warpsN}, 1fr)`;
+      blkGrid.innerHTML = "";
+      const warpH = P.warpsM <= 2 ? 78 : 50;
+      for (let wr = 0; wr < P.warpsM; wr++) {
+        for (let wc = 0; wc < P.warpsN; wc++) {
+          const wid = wr * P.warpsN + wc;
+          const active = wid === d.warpId;
+          const cell = document.createElement("div");
+          cell.className = "cell cell-col cell-click " + (active ? "c2-tint cell-pulse bold" : "cell-muted");
+          cell.style.height = warpH + "px";
+          cell.innerHTML =
+            `<span style="font-size:12px;">Warp ${wid}</span>` +
+            `<span class="muted" style="font-size:10px;">r ${wr*P.WM}..${(wr+1)*P.WM-1}</span>` +
+            `<span class="muted" style="font-size:10px;">c ${wc*P.WN}..${(wc+1)*P.WN-1}</span>`;
+          cell.onclick = () => {
+            state.t = wid * 32 + d.laneId;
+            renderAll();
+          };
+          blkGrid.appendChild(cell);
+        }
+      }
+
+      // Pane B: Selected Warp Tile -> WMITER x WNITER Sub-tiles (PDF Figure 2!)
+      const wGrid = document.getElementById("hier-warp-grid");
+      wGrid.style.gridTemplateColumns = `repeat(${P.WNITER}, auto)`;
+      wGrid.innerHTML = "";
+      const patchSz = (P.WNITER >= 4 || P.lanesN >= 8) ? 16 : 22;
+
+      for (let sm = 0; sm < P.WMITER; sm++) {
+        for (let sn = 0; sn < P.WNITER; sn++) {
+          const frame = document.createElement("div");
+          frame.className = "subtile-frame active-sub";
+          const title = document.createElement("div");
+          title.className = "subtile-title";
+          title.innerHTML = `<span>sub(${sm},${sn})</span><span>${P.WSUBM}×${P.WSUBN}</span>`;
+          frame.appendChild(title);
+
+          const subGrid = document.createElement("div");
+          subGrid.className = "inline-grid";
+          subGrid.style.gridTemplateColumns = `repeat(${P.lanesN}, ${patchSz}px)`;
+          subGrid.style.gap = "2px";
+
+          for (let lr = 0; lr < P.lanesM; lr++) {
+            for (let lc = 0; lc < P.lanesN; lc++) {
+              const lid = lr * P.lanesN + lc;
+              const isMine = lid === d.laneId;
+              const pc = document.createElement("div");
+              pc.className = "cell cell-click " + (isMine ? "ok-tint cell-pulse-ok bold" : "cell-muted");
+              pc.style.width = patchSz + "px";
+              pc.style.height = patchSz + "px";
+              pc.style.fontSize = "8.5px";
+              pc.textContent = isMine ? lid : "";
+              const br0 = d.warpRow + sm * P.WSUBM + lr * P.TM;
+              const bc0 = d.warpCol + sn * P.WSUBN + lc * P.TN;
+              pc.title = `Warp ${d.warpId}, sub(${sm},${sn}), Lane ${lid} (t=${d.warpId*32+lid}): block rows ${br0}..${br0+P.TM-1}, cols ${bc0}..${bc0+P.TN-1}`;
+              pc.onclick = () => {
+                state.t = d.warpId * 32 + lid;
+                renderAll();
+              };
+              subGrid.appendChild(pc);
+            }
+          }
+          frame.appendChild(subGrid);
+          wGrid.appendChild(frame);
+        }
+      }
+
+      // Pane C: Single Sub-tile -> 32 Lanes numbered 0..31
+      const lGrid = document.getElementById("hier-lane-grid");
+      const laneW = P.lanesN <= 4 ? 54 : 36;
+      const laneH = P.lanesM <= 4 ? 42 : 27;
+      lGrid.style.gridTemplateColumns = `repeat(${P.lanesN}, ${laneW}px)`;
+      lGrid.innerHTML = "";
+      for (let lr = 0; lr < P.lanesM; lr++) {
+        for (let lc = 0; lc < P.lanesN; lc++) {
+          const lid = lr * P.lanesN + lc;
+          const active = lid === d.laneId;
+          const c = document.createElement("div");
+          c.className = "cell cell-col cell-click " + (active ? "ok-tint cell-pulse-ok bold" : "cell-muted");
+          c.style.width = laneW + "px";
+          c.style.height = laneH + "px";
+          c.innerHTML = laneW >= 50
+            ? `<span>L${lid}</span><span class="muted" style="font-size:8.5px;">r${lr*P.TM},c${lc*P.TN}</span>`
+            : `<span>L${lid}</span>`;
+          c.title = `Lane ${lid} (t=${d.warpId*32+lid}): offset inside sub-tile = row ${lr*P.TM}..${(lr+1)*P.TM-1}, col ${lc*P.TN}..${(lc+1)*P.TN-1}`;
+          c.onclick = () => {
+            state.t = d.warpId * 32 + lid;
+            renderAll();
+          };
+          lGrid.appendChild(c);
+        }
+      }
+
+      // Decoder Formula Box
+      document.getElementById("hier-decode").innerHTML =
+        `<div><span class="cm">// Step 1: Split 1D threadIdx.x into (warp_id, lane_id)</span></div>` +
+        `<div>warp_id = t / 32 = ${state.t} / 32 = <span style="color:var(--chart-2);font-weight:700">${d.warpId}</span></div>` +
+        `<div>lane_id = t % 32 = ${state.t} % 32 = <span style="color:var(--success);font-weight:700">${d.laneId}</span></div>` +
+        `<div style="margin-top:6px;"><span class="cm">// Step 2: Warp Tile origin inside BM&times;BN block tile</span></div>` +
+        `<div>WARPS_PER_ROW = BN / WN = ${P.BN} / ${P.WN} = ${P.warpsN}</div>` +
+        `<div>warp_row = (${d.warpId} / ${P.warpsN}) * ${P.WM} = <span class="hl">${d.warpRow}</span> &nbsp;|&nbsp; warp_col = (${d.warpId} % ${P.warpsN}) * ${P.WN} = <span class="hl">${d.warpCol}</span></div>` +
+        `<div style="margin-top:6px;"><span class="cm">// Step 3: Lane Patch offset inside ANY WSUBM&times;WSUBN sub-tile</span></div>` +
+        `<div>LANES_PER_ROW = WSUBN / TN = ${P.WSUBN} / ${P.TN} = ${P.lanesN}</div>` +
+        `<div>lane_row = (${d.laneId} / ${P.lanesN}) * ${P.TM} = <span class="hl">${d.laneRow}</span> &nbsp;|&nbsp; lane_col = (${d.laneId} % ${P.lanesN}) * ${P.TN} = <span class="hl">${d.laneCol}</span></div>`;
+
+      // Patches Table
+      const tb = document.getElementById("hier-patch-table");
+      tb.innerHTML = "";
+      for (let sm = 0; sm < P.WMITER; sm++) {
+        for (let sn = 0; sn < P.WNITER; sn++) {
+          const r0 = d.warpRow + sm * P.WSUBM + d.laneRow;
+          const c0 = d.warpCol + sn * P.WSUBN + d.laneCol;
+          const tr = document.createElement("tr");
+          tr.innerHTML =
+            `<td>(${sm}, ${sn})</td>` +
+            `<td>${r0}..${r0 + P.TM - 1}</td>` +
+            `<td>${c0}..${c0 + P.TN - 1}</td>` +
+            `<td>${sm*P.TM}..${(sm+1)*P.TM - 1}</td>` +
+            `<td>${sn*P.TN}..${(sn+1)*P.TN - 1}</td>`;
+          tb.appendChild(tr);
+        }
+      }
+    }
+
+    // =========================================================================
+    // TAB 4: Cooperative float4 Load Crew
+    // =========================================================================
+    function renderLoadTab() {
+      const P = getParams();
+      const aVecPerRow = P.BK / 4;
+      const bVecPerRow = P.BN / 4;
+      const aTotalVecs = (P.BM * P.BK) / 4;
+      const bTotalVecs = (P.BK * P.BN) / 4;
+      const aRounds = Math.ceil(aTotalVecs / P.NT);
+      const bRounds = Math.ceil(bTotalVecs / P.NT);
+      const maxRounds = Math.max(aRounds, bRounds);
+      if (state.loadRound >= maxRounds) state.loadRound = 0;
+
+      document.getElementById("load-round-val").textContent = `${state.loadRound + 1} / ${maxRounds}`;
+      const scNames = ["tmp.x (+0)", "tmp.y (+1)", "tmp.z (+2)", "tmp.w (+3)"];
+      document.getElementById("load-scatter-val").textContent =
+        state.loadScatter === -1 ? "ALL (x,y,z,w)" : scNames[state.loadScatter];
+      document.getElementById("load-a-shape").textContent = `${P.BM}×${P.BK}`;
+      document.getElementById("load-b-shape").textContent = `${P.BK}×${P.BN}`;
+      document.getElementById("load-a-meta").textContent = `${aTotalVecs} float4s • ${aRounds} round${aRounds>1?"s":""} (NT=${P.NT})`;
+      document.getElementById("load-b-meta").textContent = `${bTotalVecs} float4s • ${bRounds} round${bRounds>1?"s":""} (NT=${P.NT})`;
+      document.getElementById("load-a-tlbl").textContent = state.t;
+
+      // --- Part A: idx for selected thread t at loadRound ---
+      const aIdx = state.t + state.loadRound * P.NT;
+      const aValid = aIdx < aTotalVecs;
+      const aRow = aValid ? Math.floor(aIdx / aVecPerRow) : 0;
+      const aCol = aValid ? (aIdx % aVecPerRow) * 4 : 0;
+      document.getElementById("load-a-col-lbl").textContent = aValid ? aRow : "(idle)";
+
+      // Show a clean 8-row window around aRow so BM=128 is super legible!
+      const winRows = Math.min(8, P.BM);
+      const winR0 = Math.max(0, Math.min(P.BM - winRows, Math.floor(aRow / winRows) * winRows));
+
+      // Global A window: winRows x BK
+      const gA = document.getElementById("load-A-glob");
+      gA.style.gridTemplateColumns = `34px repeat(${P.BK}, 24px)`;
+      gA.innerHTML = "";
+      gA.appendChild(makeHdr("r\\k"));
+      for (let k = 0; k < P.BK; k++) gA.appendChild(makeHdr(k, aValid && k >= aCol && k < aCol + 4));
+      for (let r = winR0; r < winR0 + winRows; r++) {
+        gA.appendChild(makeHdr("r" + r, aValid && r === aRow));
+        for (let k = 0; k < P.BK; k++) {
+          const isMine = aValid && r === aRow && k >= aCol && k < aCol + 4;
+          const off = k - aCol;
+          const isSub = isMine && (state.loadScatter === -1 || state.loadScatter === off);
+          const c = document.createElement("div");
+          c.className = "cell " + (isSub ? "c1-tint cell-pulse bold" : (isMine ? "soft-tint" : "cell-muted"));
+          c.style.width = "24px"; c.style.height = "22px"; c.style.fontSize = "9.5px";
+          c.textContent = isMine ? ["x","y","z","w"][off] : "";
+          c.title = `Global A[block_row+${r}][bk+${k}]`;
+          gA.appendChild(c);
+        }
+      }
+
+      // Transposed As[BK][BM] window: BK rows x winRows cols
+      const gAs = document.getElementById("load-As-trans");
+      gAs.style.gridTemplateColumns = `34px repeat(${winRows}, 34px)`;
+      gAs.innerHTML = "";
+      gAs.appendChild(makeHdr("k\\m"));
+      for (let r = winR0; r < winR0 + winRows; r++) gAs.appendChild(makeHdr("m" + r, aValid && r === aRow));
+      for (let k = 0; k < P.BK; k++) {
+        gAs.appendChild(makeHdr("k" + k, aValid && k >= aCol && k < aCol + 4));
+        for (let r = winR0; r < winR0 + winRows; r++) {
+          const isMine = aValid && r === aRow && k >= aCol && k < aCol + 4;
+          const off = k - aCol;
+          const isSub = isMine && (state.loadScatter === -1 || state.loadScatter === off);
+          const c = document.createElement("div");
+          c.className = "cell " + (isSub ? "warn-tint cell-pulse-warn bold" : (isMine ? "soft-tint" : "cell-muted"));
+          c.style.width = "34px"; c.style.height = "18px"; c.style.fontSize = "9.5px";
+          c.textContent = isMine ? "." + ["x","y","z","w"][off] : "";
+          c.title = `As[${k}][${r}] (word ${k * P.BM + r}, bank ${(k * P.BM + r) % 32})`;
+          gAs.appendChild(c);
+        }
+      }
+
+      document.getElementById("load-a-formula").innerHTML = aValid
+        ? `<div><span class="kw">Round ${state.loadRound + 1}</span>: <span class="hl">idx = t + ${state.loadRound}*NT = ${state.t} + ${state.loadRound * P.NT} = ${aIdx}</span> &lt; ${aTotalVecs}</div>` +
+          `<div>a_row = ${aIdx} / ${aVecPerRow} = <span class="hl">${aRow}</span> &nbsp;|&nbsp; a_col = (${aIdx} % ${aVecPerRow}) * 4 = <span class="hl">${aCol}</span></div>` +
+          `<div>Loads <span style="color:var(--chart-1)">A[block_row+${aRow}][bk+${aCol}..${aCol+3}]</span> (1 <span class="mono">LDG.128</span>) &rarr; scatters vertically into <span style="color:var(--warning)">As[${aCol}..${aCol+3}][${aRow}]</span>!</div>`
+        : `<div class="muted">Round ${state.loadRound + 1}: idx = ${aIdx} &ge; ${aTotalVecs} &rarr; thread ${state.t} is idle for A in this round.</div>`;
+
+      // --- Part B: idx for selected thread t at loadRound ---
+      const bIdx = state.t + state.loadRound * P.NT;
+      const bValid = bIdx < bTotalVecs;
+      const bRow = bValid ? Math.floor(bIdx / bVecPerRow) : 0;
+      const bCol = bValid ? (bIdx % bVecPerRow) * 4 : 0;
+
+      // Show a clean 6-row x 24-col window of Bs around (bRow, bCol)
+      const bWinR = Math.min(6, P.BK);
+      const bWinR0 = Math.max(0, Math.min(P.BK - bWinR, Math.floor(bRow / bWinR) * bWinR));
+      const bWinC = Math.min(24, P.BN);
+      const bWinC0 = Math.max(0, Math.min(P.BN - bWinC, Math.floor(bCol / bWinC) * bWinC));
+
+      const gBs = document.getElementById("load-Bs");
+      gBs.style.gridTemplateColumns = `36px repeat(${bWinC}, 26px)`;
+      gBs.innerHTML = "";
+      gBs.appendChild(makeHdr("k\\n"));
+      for (let col = bWinC0; col < bWinC0 + bWinC; col++) gBs.appendChild(makeHdr(col, bValid && col >= bCol && col < bCol + 4));
+      for (let r = bWinR0; r < bWinR0 + bWinR; r++) {
+        gBs.appendChild(makeHdr("k" + r, bValid && r === bRow));
+        for (let col = bWinC0; col < bWinC0 + bWinC; col++) {
+          const isMine = bValid && r === bRow && col >= bCol && col < bCol + 4;
+          const off = col - bCol;
+          const c = document.createElement("div");
+          c.className = "cell " + (isMine ? "ok-tint cell-pulse-ok bold" : "cell-muted");
+          c.style.width = "26px"; c.style.height = "22px"; c.style.fontSize = "9.5px";
+          c.textContent = isMine ? ["x","y","z","w"][off] : "";
+          c.title = `Bs[${r}][${col}]`;
+          gBs.appendChild(c);
+        }
+      }
+
+      document.getElementById("load-b-formula").innerHTML = bValid
+        ? `<div><span class="kw">Round ${state.loadRound + 1}</span>: <span class="hl">idx = ${bIdx}</span> &lt; ${bTotalVecs} &nbsp;&rarr;&nbsp; b_row = ${bIdx} / ${bVecPerRow} = <span class="hl">${bRow}</span>, b_col = (${bIdx} % ${bVecPerRow}) * 4 = <span class="hl">${bCol}</span></div>` +
+          `<div>Direct 16-byte copy: <span style="color:var(--success)">Bs[${bRow}][${bCol}..${bCol+3}] = B[bk+${bRow}][block_col+${bCol}..${bCol+3}]</span> (1 <span class="mono">LDG.128</span> + 1 <span class="mono">STS.128</span>)!</div>`
+        : `<div class="muted">Round ${state.loadRound + 1}: idx = ${bIdx} &ge; ${bTotalVecs} &rarr; thread ${state.t} is idle for B in this round.</div>`;
+    }
+
+    function makeHdr(txt, hi = false) {
+      const h = document.createElement("div");
+      h.className = "cell-hdr" + (hi ? " cell-hdr-hi" : "");
+      h.textContent = txt;
+      return h;
+    }
+
+    // =========================================================================
+    // TAB 5: Inner Loop & Multi-Subtile Register Outer Product
+    // =========================================================================
+    function renderOuterTab() {
+      const P = getParams();
+      const d = decodeThread(state.t, P);
+      const totalSubs = P.WMITER * P.WNITER;
+      if (state.outerK >= P.BK) state.outerK = 0;
+      if (state.outerSubIdx >= totalSubs) state.outerSubIdx = 0;
+
+      const activeSm = Math.floor(state.outerSubIdx / P.WNITER);
+      const activeSn = state.outerSubIdx % P.WNITER;
+      const totM = P.WMITER * P.TM;
+      const totN = P.WNITER * P.TN;
+      if (state.outerCellM >= totM) state.outerCellM = 0;
+      if (state.outerCellN >= totN) state.outerCellN = 0;
+
+      document.getElementById("outer-t-hdr").textContent = state.t;
+      document.getElementById("outer-t-s1").textContent = state.t;
+      document.getElementById("outer-k-val").textContent = state.outerK;
+      document.getElementById("outer-k-max").textContent = P.BK - 1;
+      document.getElementById("outer-k-s1").textContent = state.outerK;
+
+      // TM % 4 == 0 alignment note
+      const tmCallout = document.getElementById("outer-tm-callout");
+      if (P.TM % 4 === 0) {
+        tmCallout.className = "callout-ok";
+        tmCallout.innerHTML =
+          `<strong>Both <span class="mono">As</span> and <span class="mono">Bs</span> Use 16-Byte <span class="mono">LDS.128</span>:</strong> ` +
+          `Because <span class="mono">TM = ${P.TM}</span> and <span class="mono">TN = ${P.TN}</span> are multiples of 4, every slice of <span class="mono">As[k]</span> and <span class="mono">Bs[k]</span> starts at a multiple of 4 floats &rarr; <span class="mono">${P.WMITER * (P.TM/4)}</span> <span class="mono">LDS.128</span> for <span class="mono">regA</span> + <span class="mono">${P.WNITER * (P.TN/4)}</span> <span class="mono">LDS.128</span> for <span class="mono">regB</span>!`;
+      } else {
+        tmCallout.className = "callout-warn";
+        tmCallout.innerHTML =
+          `<strong>Edge Case Handled (<span class="mono">TM = ${P.TM}</span> is NOT a multiple of 4!):</strong> ` +
+          `<span class="mono">a2.py</span> guarantees <span class="mono">TN % 4 == 0</span>, but <span class="mono">TM</span> need not be! So <span class="mono">k7_warptile.cu</span> uses <span class="mono">if constexpr (TM % 4 == 0)</span>: <span class="mono">Bs</span> still uses <span class="mono">LDS.128</span>, while <span class="mono">As</span> safely uses scalar <span class="mono">LDS.32</span> loads with zero misalignment crashes!`;
+      }
+
+      // SMEM reads summary
+      const aLines = [];
+      for (let sm = 0; sm < P.WMITER; sm++) {
+        const base = d.warpRow + sm * P.WSUBM + d.laneRow;
+        const insn = (P.TM % 4 === 0) ? `${P.TM/4}× LDS.128` : `${P.TM}× LDS.32`;
+        aLines.push(`<div>wsub_m=${sm}: <span style="color:var(--chart-1)">regA[${sm*P.TM}..${(sm+1)*P.TM-1}]</span> &larr; As[${state.outerK}][${base}..${base+P.TM-1}] <span class="muted">(${insn})</span></div>`);
+      }
+      const bLines = [];
+      for (let sn = 0; sn < P.WNITER; sn++) {
+        const base = d.warpCol + sn * P.WSUBN + d.laneCol;
+        bLines.push(`<div>wsub_n=${sn}: <span style="color:var(--chart-3)">regB[${sn*P.TN}..${(sn+1)*P.TN-1}]</span> &larr; Bs[${state.outerK}][${base}..${base+P.TN-1}] <span class="muted">(${P.TN/4}× LDS.128)</span></div>`);
+      }
+      document.getElementById("outer-smem-reads").innerHTML = aLines.join("") + `<div style="height:6px;"></div>` + bLines.join("");
+      document.getElementById("outer-lds-badge").textContent =
+        (P.TM % 4 === 0)
+          ? `${P.WMITER*(P.TM/4) + P.WNITER*(P.TN/4)} LDS.128 total`
+          : `${P.WMITER*P.TM} LDS.32 + ${P.WNITER*(P.TN/4)} LDS.128`;
+
+      // Register budget table
+      const accCnt = totM * totN;
+      const totReg = accCnt + totM + totN;
+      const regBadge = document.getElementById("outer-reg-status");
+      regBadge.textContent = totReg <= 220 ? `${totReg} / 255 regs (clean!)` : `${totReg} / 255 regs (tight!)`;
+      regBadge.className = "badge " + (totReg <= 220 ? "ok-tint" : "warn-tint");
+      document.getElementById("outer-reg-table").innerHTML =
+        `<tr><td>acc</td><td>[${totM}][${totN}]</td><td>${accCnt}</td></tr>` +
+        `<tr><td>regA</td><td>[${totM}]</td><td>${totM}</td></tr>` +
+        `<tr><td>regB</td><td>[${totN}]</td><td>${totN}</td></tr>` +
+        `<tr class="row-hi"><td>Total arrays</td><td>(${P.WMITER}×${P.WNITER} patches of ${P.TM}×${P.TN})</td><td>${totReg}</td></tr>`;
+
+      document.getElementById("outer-reuse-badge").textContent = `${totM + totN} loads → ${accCnt} FMAs`;
+
+      // Outer Product Grid
+      const cellW = totN >= 16 ? 26 : 36;
+      const cellH = totM >= 16 ? 22 : 26;
+      const grid = document.getElementById("outer-reg-grid");
+      grid.style.gridTemplateColumns = `44px repeat(${totN}, ${cellW}px)`;
+      grid.innerHTML = "";
+
+      // Corner cell
+      grid.appendChild(makeHdr("A\\B"));
+      // Top regB headers
+      for (let j = 0; j < totN; j++) {
+        const sn = Math.floor(j / P.TN);
+        const isSub = sn === activeSn;
+        const isCell = j === state.outerCellN;
+        const c = document.createElement("div");
+        c.className = "cell " + (isCell ? "c3-tint cell-pulse-ok bold" : (isSub ? "c3-tint" : "cell-muted"));
+        if (j > 0 && j % P.TN === 0) c.classList.add("sub-div-left");
+        c.style.width = cellW + "px"; c.style.height = "24px"; c.style.fontSize = "9.5px";
+        c.textContent = "b" + j;
+        grid.appendChild(c);
+      }
+
+      // Rows: regA[i] + acc[i][j]
+      for (let i = 0; i < totM; i++) {
+        const sm = Math.floor(i / P.TM);
+        const isSubRow = sm === activeSm;
+        const isCellRow = i === state.outerCellM;
+        const ra = document.createElement("div");
+        ra.className = "cell " + (isCellRow ? "c1-tint cell-pulse bold" : (isSubRow ? "c1-tint" : "cell-muted"));
+        if (i > 0 && i % P.TM === 0) ra.classList.add("sub-div-top");
+        ra.style.width = "44px"; ra.style.height = cellH + "px"; ra.style.fontSize = "9.5px";
+        ra.textContent = "a[" + i + "]";
+        grid.appendChild(ra);
+
+        for (let j = 0; j < totN; j++) {
+          const sn = Math.floor(j / P.TN);
+          const inActiveSub = (sm === activeSm && sn === activeSn);
+          const isFocus = (i === state.outerCellM && j === state.outerCellN);
+          const c = document.createElement("div");
+          c.className = "cell cell-click " + (isFocus ? "accent-tint cell-pulse bold" : (inActiveSub ? "warn-tint" : "cell-muted"));
+          if (j > 0 && j % P.TN === 0) c.classList.add("sub-div-left");
+          if (i > 0 && i % P.TM === 0) c.classList.add("sub-div-top");
+          c.style.width = cellW + "px"; c.style.height = cellH + "px"; c.style.fontSize = "8.5px";
+          c.textContent = isFocus ? "★" : `${i},${j}`;
+          c.onclick = () => {
+            state.outerCellM = i;
+            state.outerCellN = j;
+            state.outerSubIdx = sm * P.WNITER + sn;
+            renderOuterTab();
+          };
+          grid.appendChild(c);
+        }
+      }
+
+      const fSm = Math.floor(state.outerCellM / P.TM), fM = state.outerCellM % P.TM;
+      const fSn = Math.floor(state.outerCellN / P.TN), fN = state.outerCellN % P.TN;
+      const blkR = d.warpRow + fSm * P.WSUBM + d.laneRow + fM;
+      const blkC = d.warpCol + fSn * P.WSUBN + d.laneCol + fN;
+      document.getElementById("outer-eq").innerHTML =
+        `<div><span class="cm">// Active sub-tile (wsub_m=${activeSm}, wsub_n=${activeSn}) &bull; Focused cell acc[${state.outerCellM}][${state.outerCellN}]</span></div>` +
+        `<div><span class="hl">acc[${state.outerCellM}][${state.outerCellN}] += regA[${state.outerCellM}] * regB[${state.outerCellN}];</span></div>` +
+        `<div class="muted">Maps to block tile element (r=${blkR}, c=${blkC}) via As[k=${state.outerK}][${blkR}] * Bs[k=${state.outerK}][${blkC}].</div>`;
+    }
+
+    // =========================================================================
+    // TAB 6: End-to-End Lifecycle (Trace Any Global C[r][c])
+    // =========================================================================
+    function renderTraceTab() {
+      const P = getParams();
+      const rSlider = document.getElementById("trace-r");
+      const cSlider = document.getElementById("trace-c");
+      rSlider.max = P.M - 1;
+      cSlider.max = P.N - 1;
+      if (state.traceR >= P.M) state.traceR = P.M - 1;
+      if (state.traceC >= P.N) state.traceC = P.N - 1;
+      rSlider.value = state.traceR;
+      cSlider.value = state.traceC;
+      document.getElementById("trace-r-val").textContent = state.traceR;
+      document.getElementById("trace-c-val").textContent = state.traceC;
+      document.getElementById("trace-preset-btn").textContent = P.sampleTrace.label;
+
+      const r = state.traceR, c = state.traceC;
+      const bx = Math.floor(c / P.BN), by = Math.floor(r / P.BM);
+      const rBlk = r % P.BM, cBlk = c % P.BN;
+      const wRowIdx = Math.floor(rBlk / P.WM), wColIdx = Math.floor(cBlk / P.WN);
+      const warpId = wRowIdx * P.warpsN + wColIdx;
+      const rWarp = rBlk % P.WM, cWarp = cBlk % P.WN;
+      const wsubM = Math.floor(rWarp / P.WSUBM), wsubN = Math.floor(cWarp / P.WSUBN);
+      const rSub = rWarp % P.WSUBM, cSub = cWarp % P.WSUBN;
+      const lRowIdx = Math.floor(rSub / P.TM), lColIdx = Math.floor(cSub / P.TN);
+      const laneId = lRowIdx * P.lanesN + lColIdx;
+      const tid = warpId * 32 + laneId;
+      const m = rSub % P.TM, n = cSub % P.TN;
+      const accI = wsubM * P.TM + m, accJ = wsubN * P.TN + n;
+      const stgBaseN = Math.floor(n / 4) * 4;
+      const stgLane = ["x", "y", "z", "w"][n % 4];
+
+      // 6 Coordinate Summary Cards
+      document.getElementById("trace-coords").innerHTML = `
+        <div class="stat-card"><div class="muted">1. Block</div><div class="stat-val">(bx=${bx}, by=${by})</div><div class="stat-sub">local (${rBlk}, ${cBlk})</div></div>
+        <div class="stat-card"><div class="muted">2. Warp Tile</div><div class="stat-val" style="color:var(--chart-2)">warp_id = ${warpId}</div><div class="stat-sub">grid (${wRowIdx},${wColIdx}) &bull; (${rWarp},${cWarp})</div></div>
+        <div class="stat-card"><div class="muted">3. Sub-tile</div><div class="stat-val" style="color:var(--warning)">(${wsubM}, ${wsubN})</div><div class="stat-sub">local (${rSub}, ${cSub})</div></div>
+        <div class="stat-card"><div class="muted">4. Lane &amp; Thread</div><div class="stat-val" style="color:var(--success)">L${laneId} (t=${tid})</div><div class="stat-sub">patch (${lRowIdx},${lColIdx}) &bull; m=${m}, n=${n}</div></div>
+        <div class="stat-card"><div class="muted">5. Accumulator</div><div class="stat-val" style="color:var(--chart-1)">acc[${accI}][${accJ}]</div><div class="stat-sub">regA[${accI}] * regB[${accJ}]</div></div>
+        <div class="stat-card"><div class="muted">6. Global Store</div><div class="stat-val">C[${r}][${c}]</div><div class="stat-sub">STG.128 .${stgLane} (col ${c - (n%4)}..${c - (n%4) + 3})</div></div>
+      `;
+
+      const stages = [
+        {
+          title: "1. Grid → Block",
+          short: `bx=${bx}, by=${by}`,
+          detail:
+            `<div class="bold" style="color:var(--chart-2)">Stage 1 — Grid &rarr; Block Tile</div>` +
+            `<div>bx = c / BN = ${c} / ${P.BN} = <span class="hl">${bx}</span> &rarr; block_col = ${bx * P.BN}</div>` +
+            `<div>by = r / BM = ${r} / ${P.BM} = <span class="hl">${by}</span> &rarr; block_row = ${by * P.BM}</div>` +
+            `<div>Block-local coordinates: r_blk = ${r} % ${P.BM} = <span class="hl">${rBlk}</span>, c_blk = ${c} % ${P.BN} = <span class="hl">${cBlk}</span></div>`
+        },
+        {
+          title: "2. Block → Warp",
+          short: `warp_id = ${warpId}`,
+          detail:
+            `<div class="bold" style="color:var(--chart-2)">Stage 2 — Block Tile &rarr; Warp Tile (${P.WM}&times;${P.WN})</div>` +
+            `<div>warp_row_idx = ${rBlk} / ${P.WM} = ${wRowIdx}, warp_col_idx = ${cBlk} / ${P.WN} = ${wColIdx}</div>` +
+            `<div>warp_id = ${wRowIdx} * (BN/WN) + ${wColIdx} = ${wRowIdx} * ${P.warpsN} + ${wColIdx} = <span class="hl">${warpId}</span></div>` +
+            `<div>Warp-local coordinates: r_warp = ${rBlk} % ${P.WM} = <span class="hl">${rWarp}</span>, c_warp = ${cBlk} % ${P.WN} = <span class="hl">${cWarp}</span></div>`
+        },
+        {
+          title: "3. Warp → Sub-tile",
+          short: `(${wsubM}, ${wsubN})`,
+          detail:
+            `<div class="bold" style="color:var(--warning)">Stage 3 — Warp Tile &rarr; Sub-tile (${P.WSUBM}&times;${P.WSUBN})</div>` +
+            `<div>wsub_m = ${rWarp} / ${P.WSUBM} = <span class="hl">${wsubM}</span> (out of WMITER=${P.WMITER})</div>` +
+            `<div>wsub_n = ${cWarp} / ${P.WSUBN} = <span class="hl">${wsubN}</span> (out of WNITER=${P.WNITER})</div>` +
+            `<div>Sub-tile-local coordinates: r_sub = ${rWarp} % ${P.WSUBM} = <span class="hl">${rSub}</span>, c_sub = ${cWarp} % ${P.WSUBN} = <span class="hl">${cSub}</span></div>`
+        },
+        {
+          title: "4. Sub-tile → Lane",
+          short: `L${laneId} (t=${tid})`,
+          detail:
+            `<div class="bold" style="color:var(--success)">Stage 4 — Sub-tile &rarr; Lane Patch (${P.TM}&times;${P.TN})</div>` +
+            `<div>lane_row_idx = ${rSub} / ${P.TM} = ${lRowIdx}, lane_col_idx = ${cSub} / ${P.TN} = ${lColIdx}</div>` +
+            `<div>lane_id = ${lRowIdx} * (WSUBN/TN) + ${lColIdx} = ${lRowIdx} * ${P.lanesN} + ${lColIdx} = <span class="hl">${laneId}</span></div>` +
+            `<div>Global threadIdx.x: t = warp_id * 32 + lane_id = ${warpId} * 32 + ${laneId} = <span class="hl">${tid}</span></div>` +
+            `<div>Inside patch: m = ${rSub} % ${P.TM} = <span class="hl">${m}</span>, n = ${cSub} % ${P.TN} = <span class="hl">${n}</span></div>`
+        },
+        {
+          title: "5. Load As & Bs",
+          short: `float4 crew`,
+          detail:
+            `<div class="bold" style="color:var(--chart-1)">Stage 5 — Cooperative float4 Load (Every bk = 0, ${P.BK}, ...)</div>` +
+            `<div>All ${P.NT} threads copy A[${by*P.BM}..${(by+1)*P.BM-1}][bk..bk+${P.BK-1}] &rarr; transposed <span class="hl">As[${P.BK}][${P.BM}]</span> (row ${rBlk} sits in column ${rBlk} of As).</div>` +
+            `<div>All ${P.NT} threads copy B[bk..bk+${P.BK-1}][${bx*P.BN}..${(bx+1)*P.BN-1}] &rarr; <span class="hl">Bs[${P.BK}][${P.BN}]</span> (col ${cBlk} sits in column ${cBlk} of Bs).</div>` +
+            `<div><span class="kw">__syncthreads();</span> guarantees As[k][${rBlk}] and Bs[k][${cBlk}] are ready before compute.</div>`
+        },
+        {
+          title: "6. Register FMA",
+          short: `acc[${accI}][${accJ}]`,
+          detail:
+            `<div class="bold" style="color:var(--chart-1)">Stage 6 — Register Loads &amp; Outer Product</div>` +
+            `<div>At each k = 0 .. ${P.BK-1}, Thread ${tid} reads <span style="color:var(--chart-1)">regA[${accI}] = As[k][${rBlk}]</span> and <span style="color:var(--chart-3)">regB[${accJ}] = Bs[k][${cBlk}]</span>.</div>` +
+            `<div>Accumulates: <span class="hl">acc[${accI}][${accJ}] += regA[${accI}] * regB[${accJ}];</span> across all K = ${P.K} terms!</div>`
+        },
+        {
+          title: "7. STG.128 Write",
+          short: `C[${r}][${c}]`,
+          detail:
+            `<div class="bold" style="color:var(--success)">Stage 7 — Vectorized 16-Byte Global Store (STG.128)</div>` +
+            `<div>Thread ${tid} packs 4 accumulators <span class="hl">acc[${accI}][${wsubN*P.TN + stgBaseN}..${wsubN*P.TN + stgBaseN + 3}]</span> into one <span class="mono">float4</span>.</div>` +
+            `<div>Writes 16 bytes to <span class="hl">&amp;C[${r} * N + ${c - (n%4)}]</span>; our element <span class="hl">C[${r}][${c}]</span> is lane <span class="nu">.${stgLane}</span>!</div>`
+        }
+      ];
+
+      const stEl = document.getElementById("trace-stages");
+      stEl.innerHTML = "";
+      stages.forEach((s, idx) => {
+        const b = document.createElement("button");
+        b.className = "stage-btn " + (idx === state.traceStage ? "accent-tint cell-pulse" : "");
+        b.innerHTML = `<div class="bold" style="font-size:12px;">${s.title}</div><div class="mono muted" style="font-size:11px; margin-top:2px;">${s.short}</div>`;
+        b.onclick = () => { state.traceStage = idx; renderTraceTab(); };
+        stEl.appendChild(b);
+      });
+      document.getElementById("trace-detail").innerHTML = stages[state.traceStage].detail;
+    }
+
+    // =========================================================================
+    // Master Render & Event Bindings
+    // =========================================================================
+    function renderAll() {
+      renderHeaderStats();
+      if (state.tab === "why") renderWhyTab();
+      else if (state.tab === "grid") renderGridTab();
+      else if (state.tab === "hier") renderHierTab();
+      else if (state.tab === "load") renderLoadTab();
+      else if (state.tab === "outer") renderOuterTab();
+      else if (state.tab === "trace") renderTraceTab();
+    }
+
+    // Preset buttons
+    document.querySelectorAll(".cfg-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        stopAllTimers();
+        state.cfgKey = btn.dataset.cfg;
+        document.querySelectorAll(".cfg-btn").forEach(b => b.classList.toggle("active", b === btn));
+        const P = getParams();
+        state.t = Math.min(6, P.NT - 1);
+        state.bkStep = 0;
+        state.loadRound = 0;
+        state.outerK = 0;
+        state.outerSubIdx = 0;
+        state.outerCellM = 0;
+        state.outerCellN = 0;
+        state.traceR = P.sampleTrace.r;
+        state.traceC = P.sampleTrace.c;
+        renderAll();
+      });
+    });
+
+    // Thread slider
+    document.getElementById("thread-slider").addEventListener("input", e => {
+      state.t = parseInt(e.target.value, 10);
+      renderAll();
+    });
+
+    // Tab buttons
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => jumpTab(btn.dataset.tab));
+    });
+
+    // Tab 1 controls
+    document.getElementById("why-step").addEventListener("click", () => {
+      state.whyPhase = (state.whyPhase + 1) % 3;
+      renderWhyTab();
+    });
+    document.getElementById("why-play").addEventListener("click", function () {
+      if (state.timers.why) { stopTimer("why"); this.classList.remove("active"); return; }
+      stopAllTimers(); this.classList.add("active");
+      state.timers.why = setInterval(() => {
+        state.whyPhase = (state.whyPhase + 1) % 3;
+        renderWhyTab();
+      }, 1100);
+    });
+
+    // Tab 2 controls
+    document.getElementById("grid-bk-step").addEventListener("click", () => {
+      state.bkStep = (state.bkStep + 1) % 3;
+      renderGridTab();
+    });
+    document.getElementById("grid-play").addEventListener("click", function () {
+      if (state.timers.grid) { stopTimer("grid"); this.classList.remove("active"); return; }
+      stopAllTimers(); this.classList.add("active");
+      state.timers.grid = setInterval(() => {
+        state.bkStep = (state.bkStep + 1) % 3;
+        renderGridTab();
+      }, 950);
+    });
+
+    // Tab 3 controls
+    document.getElementById("hier-next-t").addEventListener("click", () => {
+      const P = getParams();
+      state.t = (state.t + 1) % P.NT;
+      renderAll();
+    });
+    document.getElementById("hier-sweep-warp").addEventListener("click", function () {
+      if (state.timers.hwarp) { stopTimer("hwarp"); this.classList.remove("active"); return; }
+      stopAllTimers(); this.classList.add("active");
+      state.timers.hwarp = setInterval(() => {
+        const P = getParams();
+        const wid = (Math.floor(state.t / 32) + 1) % P.numWarps;
+        state.t = wid * 32 + (state.t % 32);
+        renderAll();
+      }, 900);
+    });
+    document.getElementById("hier-sweep-lane").addEventListener("click", function () {
+      if (state.timers.hlane) { stopTimer("hlane"); this.classList.remove("active"); return; }
+      stopAllTimers(); this.classList.add("active");
+      state.timers.hlane = setInterval(() => {
+        const wid = Math.floor(state.t / 32);
+        const lid = ((state.t % 32) + 1) % 32;
+        state.t = wid * 32 + lid;
+        renderAll();
+      }, 420);
+    });
+
+    // Tab 4 controls
+    document.getElementById("load-round-step").addEventListener("click", () => {
+      const P = getParams();
+      const maxR = Math.max(Math.ceil((P.BM*P.BK/4)/P.NT), Math.ceil((P.BK*P.BN/4)/P.NT));
+      state.loadRound = (state.loadRound + 1) % maxR;
+      renderLoadTab();
+    });
+    document.getElementById("load-scatter-step").addEventListener("click", () => {
+      state.loadScatter = state.loadScatter === 3 ? -1 : state.loadScatter + 1;
+      renderLoadTab();
+    });
+    document.getElementById("load-play").addEventListener("click", function () {
+      if (state.timers.load) { stopTimer("load"); this.classList.remove("active"); return; }
+      stopAllTimers(); this.classList.add("active");
+      state.timers.load = setInterval(() => {
+        if (state.loadScatter < 3) {
+          state.loadScatter++;
+        } else {
+          state.loadScatter = -1;
+          const P = getParams();
+          const maxR = Math.max(Math.ceil((P.BM*P.BK/4)/P.NT), Math.ceil((P.BK*P.BN/4)/P.NT));
+          state.loadRound = (state.loadRound + 1) % maxR;
+        }
+        renderLoadTab();
+      }, 750);
+    });
+
+    // Tab 5 controls
+    document.getElementById("outer-step-sub").addEventListener("click", () => {
+      const P = getParams();
+      state.outerSubIdx = (state.outerSubIdx + 1) % (P.WMITER * P.WNITER);
+      const sm = Math.floor(state.outerSubIdx / P.WNITER), sn = state.outerSubIdx % P.WNITER;
+      state.outerCellM = sm * P.TM;
+      state.outerCellN = sn * P.TN;
+      renderOuterTab();
+    });
+    document.getElementById("outer-step-k").addEventListener("click", () => {
+      const P = getParams();
+      state.outerK = (state.outerK + 1) % P.BK;
+      renderOuterTab();
+    });
+    document.getElementById("outer-reset").addEventListener("click", () => {
+      stopAllTimers();
+      state.outerK = 0; state.outerSubIdx = 0; state.outerCellM = 0; state.outerCellN = 0;
+      renderOuterTab();
+    });
+    document.getElementById("outer-play").addEventListener("click", function () {
+      if (state.timers.outer) { stopTimer("outer"); this.classList.remove("active"); return; }
+      stopAllTimers(); this.classList.add("active");
+      state.timers.outer = setInterval(() => {
+        const P = getParams();
+        const totalSubs = P.WMITER * P.WNITER;
+        if (state.outerSubIdx + 1 < totalSubs) {
+          state.outerSubIdx++;
+        } else {
+          state.outerSubIdx = 0;
+          state.outerK = (state.outerK + 1) % P.BK;
+        }
+        const sm = Math.floor(state.outerSubIdx / P.WNITER), sn = state.outerSubIdx % P.WNITER;
+        state.outerCellM = sm * P.TM;
+        state.outerCellN = sn * P.TN;
+        renderOuterTab();
+      }, 850);
+    });
+
+    // Tab 6 controls
+    document.getElementById("trace-r").addEventListener("input", e => {
+      state.traceR = parseInt(e.target.value, 10);
+      renderTraceTab();
+    });
+    document.getElementById("trace-c").addEventListener("input", e => {
+      state.traceC = parseInt(e.target.value, 10);
+      renderTraceTab();
+    });
+    document.getElementById("trace-preset-btn").addEventListener("click", () => {
+      const P = getParams();
+      state.traceR = P.sampleTrace.r;
+      state.traceC = P.sampleTrace.c;
+      renderTraceTab();
+    });
+    document.getElementById("trace-play").addEventListener("click", function () {
+      if (state.timers.trace) { stopTimer("trace"); this.classList.remove("active"); return; }
+      stopAllTimers(); this.classList.add("active");
+      state.traceStage = 0; renderTraceTab();
+      state.timers.trace = setInterval(() => {
+        state.traceStage = (state.traceStage + 1) % 7;
+        renderTraceTab();
+      }, 1250);
+    });
+
+    // Initial render
+    renderAll();
+  </script>
+</body>
+</html>

@@ -1,0 +1,1485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kernel 6 — 16-Byte Vectorized Loads (float4) &amp; Transposed As Visualizer</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --chart-3: #34d399;
+      --chart-4: #fbbf24;
+      --chart-5: #fb7185;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 16px 40px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted-foreground); }
+    .container { max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .hidden { display: none !important; }
+
+    /* Header */
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    .header h1 { margin: 0 0 3px; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 12px; }
+    .ctrl-box {
+      display: inline-flex; align-items: center; gap: 6px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px;
+    }
+    input[type="range"] { accent-color: var(--primary); width: 92px; cursor: pointer; }
+
+    /* Buttons & Tabs */
+    .pill-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 5px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--content); color: var(--foreground);
+      font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 140ms ease;
+    }
+    .pill-btn:hover { border-color: var(--primary); }
+    .pill-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .pill-btn.mono { font-family: var(--mono); }
+
+    .tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; white-space: nowrap; }
+    .tab-btn {
+      padding: 8px 13px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      font-family: var(--font); transition: all 140ms ease; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--foreground); border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+    /* Stats */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 11px 13px; font-size: 12px;
+    }
+    .stat-val { font-family: var(--mono); font-weight: 700; font-size: 14px; margin-top: 3px; }
+    .stat-sub { font-family: var(--mono); font-size: 11.5px; color: var(--muted-foreground); margin-top: 2px; }
+
+    /* Cards & Boxes */
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 14px;
+    }
+    .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .card-head h2 { margin: 0 0 2px; font-size: 15px; font-weight: 700; }
+    .card-head p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 11px; overflow-x: auto;
+    }
+    .code-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 12px; font-family: var(--mono); font-size: 12px;
+      line-height: 1.65; overflow-x: auto;
+    }
+
+    /* Layouts */
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; align-items: start; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; align-items: start; }
+    .tile-layout { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+    @media (min-width: 900px) { .tile-layout { grid-template-columns: 1.35fr 1fr; } }
+    .outer-layout { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+    @media (min-width: 920px) { .outer-layout { grid-template-columns: 1fr 1.15fr; } }
+    .coords-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+    .stages-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+
+    .mat-label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 600; margin-bottom: 6px; gap: 8px; flex-wrap: wrap;
+    }
+    .inline-grid { display: inline-grid; gap: 3px; }
+    .mat-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .mat-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .mat-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+
+    /* Cells */
+    .cell {
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 4px; border: 1px solid var(--border);
+      font-family: var(--mono); font-size: 11px; line-height: 1.1;
+      transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+      user-select: none;
+    }
+    .cell-col { flex-direction: column; gap: 2px; text-align: center; padding: 4px; }
+    .cell-click { cursor: pointer; }
+    .cell-click:hover { border-color: var(--primary); transform: translateY(-1px); }
+    .cell-pulse { box-shadow: 0 0 0 2px var(--primary); transform: scale(1.06); z-index: 2; }
+    .cell-pulse-warn { box-shadow: 0 0 0 2px var(--warning); transform: scale(1.06); z-index: 2; }
+    .cell-pulse-ok { box-shadow: 0 0 0 2px var(--success); transform: scale(1.06); z-index: 2; }
+    .cell-muted { background: var(--card); color: var(--muted-foreground); }
+    .cell-hdr { font-family: var(--mono); font-size: 10.5px; color: var(--muted-foreground); display: flex; align-items: center; justify-content: center; height: 20px; }
+    .cell-hdr-hi { color: var(--chart-1); font-weight: 700; }
+
+    .h-blk { height: 64px; font-size: 12px; }
+    .h-tile { height: 28px; }
+    .h-smem { height: 26px; }
+    .h-reg { height: 40px; font-size: 11.5px; }
+
+    /* Tints */
+    .accent-tint { background: rgba(99, 102, 241, 0.30); border-color: var(--primary); color: var(--foreground); font-weight: 700; }
+    .c1-tint { background: rgba(56, 189, 248, 0.22); border-color: var(--chart-1); color: var(--foreground); }
+    .c2-tint { background: rgba(167, 139, 250, 0.24); border-color: var(--chart-2); color: var(--foreground); }
+    .c3-tint { background: rgba(52, 211, 153, 0.22); border-color: var(--chart-3); color: var(--foreground); }
+    .c4-tint { background: rgba(251, 191, 36, 0.20); border-color: var(--chart-4); color: var(--foreground); }
+    .c5-tint { background: rgba(251, 113, 133, 0.20); border-color: var(--chart-5); color: var(--foreground); }
+    .ok-tint { background: rgba(52, 211, 153, 0.20); border-color: var(--success); color: var(--foreground); }
+    .warn-tint { background: rgba(251, 191, 36, 0.20); border-color: var(--warning); color: var(--foreground); }
+    .err-tint { background: rgba(248, 113, 113, 0.22); border-color: var(--error); color: var(--foreground); }
+    .soft-tint { background: rgba(99, 102, 241, 0.11); border-color: var(--border); color: var(--foreground); }
+    .dim { opacity: 0.72; }
+    .bold { font-weight: 700; }
+
+    /* Vector bracket markers */
+    .vec-start { border-left: 2.5px solid var(--warning) !important; }
+    .vec-end   { border-right: 2.5px solid var(--warning) !important; }
+    .vec-box-a { outline: 1.5px dashed rgba(56, 189, 248, 0.55); outline-offset: -1px; }
+
+    /* Legend & Table */
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted-foreground); }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 12px; height: 12px; border-radius: 3px; border: 1px solid var(--border); display: inline-block; }
+
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted-foreground); font-weight: 600; text-align: right; }
+    th:first-child, td:first-child, th:last-child, td:last-child { text-align: left; }
+    td { text-align: right; }
+    tr:last-child td { border-bottom: none; }
+
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11.5px; font-family: var(--mono); border: 1px solid var(--border); }
+    .stage-btn {
+      text-align: left; padding: 10px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--background); color: var(--foreground); cursor: pointer;
+      font-family: var(--font); transition: all 140ms ease;
+    }
+    .stage-btn:hover { border-color: var(--primary); }
+    .stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .callout {
+      background: rgba(99, 102, 241, 0.12); border: 1px solid rgba(99, 102, 241, 0.35);
+      border-radius: 9px; padding: 10px 12px; font-size: 12.5px; color: #dbeafe;
+    }
+    .callout-warn {
+      background: rgba(251, 191, 36, 0.10); border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 9px; padding: 10px 12px; font-size: 12.5px; color: #fef3c7;
+    }
+
+    /* Code map styles */
+    .code-sec {
+      border: 1px solid var(--border); border-radius: 9px; overflow: hidden;
+      background: var(--background); transition: border-color 140ms ease;
+    }
+    .code-sec:hover { border-color: var(--primary); }
+    .code-sec-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+      padding: 8px 12px; background: var(--content); border-bottom: 1px solid var(--border);
+      font-size: 12px; font-weight: 700;
+    }
+    .code-sec pre {
+      margin: 0; padding: 11px 12px; font-family: var(--mono); font-size: 12px;
+      line-height: 1.55; overflow-x: auto; color: #e2e8f0;
+    }
+    .kw { color: #c084fc; }
+    .ty { color: #38bdf8; }
+    .cm { color: #64748b; }
+    .nu { color: #fbbf24; }
+    .hl { color: #34d399; font-weight: 700; }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <header class="header">
+      <div>
+        <h1>Kernel 6: 16-Byte Vectorized Loads (<span class="mono">float4</span>) &amp; Transposed <span class="mono">As[BK][BM]</span></h1>
+        <p>Toy rectangular matmul <span class="mono" style="color:var(--foreground)">A(32&times;16) &times; B(16&times;48) = C(32&times;48)</span>, block tile <span class="mono" style="color:var(--foreground)">BM=16, BN=16</span> (all sizes multiples of 4)</p>
+      </div>
+      <div class="controls-row">
+        <div class="ctrl-box">
+          <span class="muted">Config:</span>
+          <button data-cfg="4x4_bk8" class="pill-btn cfg-btn mono active">4&times;4, BK=8</button>
+          <button data-cfg="4x4_bk4" class="pill-btn cfg-btn mono">4&times;4, BK=4</button>
+          <button data-cfg="8x4_bk8" class="pill-btn cfg-btn mono">8&times;4, BK=8</button>
+          <button data-cfg="8x8_bk8" class="pill-btn cfg-btn mono">8&times;8, BK=8</button>
+        </div>
+        <div class="ctrl-box">
+          <label for="thread-slider" class="muted">Thread <span class="mono">t</span>:</label>
+          <input id="thread-slider" type="range" min="0" max="15" value="5" />
+          <span id="thread-readout" class="mono bold" style="min-width:20px; text-align:right;">5</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Tabs -->
+    <nav class="tabs" role="tablist">
+      <button data-tab="grid" class="tab-btn active">1. Grid &amp; Blocks (<span class="mono">blockIdx</span>)</button>
+      <button data-tab="tile" class="tab-btn">2. 2D Patch (<span class="mono">threadIdx.x</span>)</button>
+      <button data-tab="load" class="tab-btn">3. <span class="mono">float4</span> Load &amp; Transpose</button>
+      <button data-tab="outer" class="tab-btn">4. <span class="mono">LDS.128</span> &amp; Outer Product</button>
+      <button data-tab="trace" class="tab-btn">5. Full Lifecycle (<span class="mono">C[r][c]</span>)</button>
+      <button data-tab="code" class="tab-btn">6. Annotated <span class="mono">k6_vec.cu</span></button>
+    </nav>
+
+    <!-- Live Summary Strip -->
+    <section class="stats">
+      <div class="stat-card">
+        <div class="muted">Threads / Block (<span class="mono">NT</span>)</div>
+        <div id="stat-nt" class="stat-val">16</div>
+        <div id="stat-nt-sub" class="stat-sub">(16/4)&times;(16/4) = 4&times;4 patches</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Selected Block</div>
+        <div id="stat-block" class="stat-val">(bx=1, by=0)</div>
+        <div id="stat-block-sub" class="stat-sub">rows 0..15, cols 16..31</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Thread <span class="mono">t</span> Patch</div>
+        <div id="stat-owns" class="stat-val">r 4..7, c 4..7</div>
+        <div id="stat-owns-sub" class="stat-sub">16 acc + 8 reg = 24 regs</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">SMEM Load Instructions / <span class="mono">k</span></div>
+        <div id="stat-vec" class="stat-val">2 LDS.128</div>
+        <div id="stat-vec-sub" class="stat-sub">vs 8 LDS.32 in K5 (4&times; fewer!)</div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 1: GRID & BLOCKS ================= -->
+    <section id="panel-grid" class="tab-panel card">
+      <div class="card-head">
+        <div>
+          <h2>1. How <span class="mono">blockIdx.x</span> &amp; <span class="mono">blockIdx.y</span> Slice Rectangular Matrices</h2>
+          <p>Click any tile in <span class="mono">C</span> to pick a block, then step or play <span class="mono">bk</span> along <span class="mono">K</span>.</p>
+        </div>
+        <div class="controls-row">
+          <button id="grid-bk-step" class="pill-btn active mono">Step bk: <span id="grid-bk-val" style="margin-left:4px;">0</span> / 16</button>
+          <button id="grid-play" class="pill-btn">Play</button>
+        </div>
+      </div>
+
+      <div class="callout">
+        <strong>Why <span class="mono">blockIdx.x</span> is columns and <span class="mono">blockIdx.y</span> is rows:</strong>
+        <span class="mono">a2.py</span> launches <span class="mono">grid = (N / BN, M / BM)</span>. So <span class="mono">blockIdx.x</span> walks across columns of <span class="mono">B</span> &amp; <span class="mono">C</span> (<span class="mono">block_col = blockIdx.x * BN</span>), while <span class="mono">blockIdx.y</span> walks down rows of <span class="mono">A</span> &amp; <span class="mono">C</span> (<span class="mono">block_row = blockIdx.y * BM</span>).
+      </div>
+
+      <div class="grid-3">
+        <div>
+          <div class="mat-label"><span>Matrix A (<span class="mono">M&times;K = 32&times;16</span>)</span><span id="grid-a-meta" class="mono muted">chunks 16&times;8</span></div>
+          <div id="grid-A" class="box"></div>
+        </div>
+        <div>
+          <div class="mat-label"><span>Matrix B (<span class="mono">K&times;N = 16&times;48</span>)</span><span id="grid-b-meta" class="mono muted">chunks 8&times;16</span></div>
+          <div id="grid-B" class="box"></div>
+        </div>
+        <div>
+          <div class="mat-label"><span>Output C (<span class="mono">M&times;N = 32&times;48</span>)</span><span class="mono muted">grid (3, 2)</span></div>
+          <div id="grid-C" class="box mat-grid-3"></div>
+        </div>
+      </div>
+
+      <div id="grid-explain" class="code-box"></div>
+    </section>
+
+    <!-- ================= TAB 2: 2D PATCH OWNERSHIP ================= -->
+    <section id="panel-tile" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>2. Mapping 1D <span class="mono">threadIdx.x</span> &rarr; 2D Patch (<span class="mono">TM&times;TN</span>) &amp; 16-Byte Alignment</h2>
+          <p>Click any cell in the 16&times;16 tile or press <strong>Sweep Threads</strong>. Notice every patch starts on a multiple of 4!</p>
+        </div>
+        <div class="controls-row">
+          <button id="tile-sweep" class="pill-btn active">Sweep Threads</button>
+          <button id="tile-step" class="pill-btn">Next t</button>
+        </div>
+      </div>
+
+      <div class="tile-layout">
+        <div class="stack">
+          <div>
+            <div class="mat-label">
+              <span>Block Tile <span class="mono">C</span> (<span class="mono">BM&times;BN = 16&times;16</span>)</span>
+              <span id="tile-grid-meta" class="mono muted">4&times;4 patches</span>
+            </div>
+            <div class="box">
+              <div id="tile-grid" class="inline-grid"></div>
+            </div>
+          </div>
+          <div class="legend">
+            <span><strong style="color:var(--foreground)">Purple</strong> = Thread <span class="mono">t</span>'s patch (<span class="mono">m,n</span> = <span class="mono">acc[m][n]</span>)</span>
+            <span><strong style="color:var(--warning)">Yellow borders</strong> = 4-float (<span class="mono">float4</span>) boundaries</span>
+            <span>Other cells show owner <span class="mono">t</span></span>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="code-box">
+            <div class="muted bold" style="text-transform:uppercase; letter-spacing:0.04em; margin-bottom:6px; font-family:var(--font);">
+              Index Decoder for Thread <span id="dec-t" class="mono" style="color:var(--foreground)">5</span>
+            </div>
+            <div id="tile-decode"></div>
+          </div>
+
+          <div class="callout">
+            <strong>Why K6 requires <span class="mono">TM % 4 == 0</span> and <span class="mono">TN % 4 == 0</span>:</strong><br/>
+            A 16-byte <span class="mono">float4</span> load or store requires the starting address to be a <strong>multiple of 4 floats</strong>.
+            Because <span class="mono">row_base = thread_row * TM</span> and <span class="mono">col_base = thread_col * TN</span>, keeping both multiples of 4 guarantees every thread's slice of <span class="mono">As[k][row_base..]</span>, <span class="mono">Bs[k][col_base..]</span>, and <span class="mono">C</span> is 16-byte aligned!
+          </div>
+
+          <div class="box" style="font-size:12px;">
+            <div class="bold" style="margin-bottom:4px;">Real H100 Default (<span class="mono">128&times;128, 8&times;8</span> patches)</div>
+            <div class="muted" style="line-height:1.6;">
+              <span class="mono">patches_per_row = 128/8 = 16</span>, <span class="mono">NT = 16&times;16 = 256</span> threads (8 warps).
+              Each thread owns an <span class="mono">8&times;8</span> patch = 64 sums, loaded with <span class="mono">2 LDS.128</span> from <span class="mono">As</span> and <span class="mono">2 LDS.128</span> from <span class="mono">Bs</span> per <span class="mono">k</span>.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: FLOAT4 LOAD & TRANSPOSE ================= -->
+    <section id="panel-load" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>3. Cooperative <span class="mono">float4</span> Load Crew &amp; Transposing <span class="mono">A &rarr; As[BK][BM]</span></h2>
+          <p>Decoupled from C-patch ownership! All <span class="mono">NT</span> threads grab 4-float packets (<span class="mono">LDG.128</span>). <span class="mono">A</span> is turned on its side; <span class="mono">B</span> is copied directly (<span class="mono">STS.128</span>).</p>
+        </div>
+        <div class="controls-row">
+          <button id="load-round-step" class="pill-btn active mono">Round: <span id="load-round-val" style="margin-left:4px;">1 / 2</span></button>
+          <button id="load-lane-step" class="pill-btn mono">Scatter: <span id="load-lane-val" style="margin-left:4px;">ALL (x,y,z,w)</span></button>
+          <button id="load-play" class="pill-btn">Play Animation</button>
+        </div>
+      </div>
+
+      <!-- Part A: Global A -> Transposed As -->
+      <div class="box stack" style="background:var(--content);">
+        <div class="mat-label" style="margin-bottom:0;">
+          <span><strong>Part 3a: Global <span class="mono">A</span> chunk (<span class="mono">BM&times;BK</span>) &rarr; Transposed Shared <span class="mono">As[BK][BM]</span></strong></span>
+          <span id="load-a-meta" class="mono muted">32 float4s &bull; 2 rounds</span>
+        </div>
+
+        <div class="grid-2" style="align-items:start;">
+          <div>
+            <div class="mat-label">
+              <span>Global <span class="mono">A</span> chunk (<span class="mono">16&times;BK</span>, row-major)</span>
+              <span class="mono muted">1 <span class="mono">LDG.128</span> = 4 cols</span>
+            </div>
+            <div class="box"><div id="load-A-glob" class="inline-grid"></div></div>
+          </div>
+
+          <div>
+            <div class="mat-label">
+              <span>Shared <span class="mono">As[BK][16]</span> (<strong>TURNED ON ITS SIDE</strong>)</span>
+              <span class="mono muted">4 scalar stores down col <span id="load-a-col-lbl">a_row</span></span>
+            </div>
+            <div class="box"><div id="load-As-trans" class="inline-grid"></div></div>
+          </div>
+        </div>
+
+        <div id="load-a-formula" class="code-box"></div>
+      </div>
+
+      <!-- Part B: Global B -> Shared Bs -->
+      <div class="box stack" style="background:var(--content);">
+        <div class="mat-label" style="margin-bottom:0;">
+          <span><strong>Part 3b: Global <span class="mono">B</span> chunk (<span class="mono">BK&times;BN</span>) &rarr; Shared <span class="mono">Bs[BK][BN]</span> (No Transpose Needed!)</strong></span>
+          <span id="load-b-meta" class="mono muted">32 float4s &bull; 2 rounds</span>
+        </div>
+        <div class="box"><div id="load-Bs" class="inline-grid"></div></div>
+        <div id="load-b-formula" class="code-box"></div>
+      </div>
+
+      <div class="callout-warn">
+        <strong>Shared-Memory Bank Conflict Connection (Problem 4(c) &amp; Problem 11(a)):</strong>
+        When scattering <span class="mono">tmp.x</span> into <span class="mono">As[a_col][a_row]</span> (word address <span class="mono">a_col * BM + a_row</span>), if <span class="mono">BM</span> is a multiple of 32 (like <span class="mono">BM = 64</span> or <span class="mono">128</span>), then <span class="mono">(a_col * BM) % 32 == 0</span>!
+        So all <span class="mono">BK / 4</span> threads working on the same row <span class="mono">a_row</span> land in the <strong>exact same bank</strong> (<span class="mono">a_row % 32</span>): a <span class="mono">BK/4</span>-way bank conflict (<span class="mono">1</span>-way at <span class="mono">BK=4</span>, <span class="mono">4</span>-way at <span class="mono">BK=16</span>, <span class="mono">16</span>-way at <span class="mono">BK=64</span>)! That's why Problem 11(a) slows down at huge <span class="mono">BK</span>.
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: LDS.128 & OUTER PRODUCT ================= -->
+    <section id="panel-outer" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>4. Why We Transposed <span class="mono">As</span>: 16-Byte <span class="mono">LDS.128</span> + Register Outer Product</h2>
+          <p>Compare K5 vs K6 memory layout at step <span class="mono">k</span>, then step through <span class="mono">LDS.128</span> loads and register FMAs.</p>
+        </div>
+        <div class="controls-row">
+          <button id="outer-step-fma" class="pill-btn active mono">Step FMA</button>
+          <button id="outer-step-k" class="pill-btn mono">Next k (<span id="outer-k-val">0</span>/<span id="outer-k-max">7</span>)</button>
+          <button id="outer-play" class="pill-btn">Play</button>
+          <button id="outer-reset" class="pill-btn">Reset</button>
+        </div>
+      </div>
+
+      <!-- K5 vs K6 Side-by-side address layout proof -->
+      <div class="grid-2">
+        <div class="box">
+          <div class="mat-label">
+            <span><span class="badge err-tint">K5 Layout</span> <span class="mono">As[BM][BK]</span> (row-major)</span>
+            <span id="cmp-k5-badge" class="badge err-tint">4 separate LDS.32</span>
+          </div>
+          <div style="overflow-x:auto;"><div id="cmp-As-k5" class="inline-grid"></div></div>
+          <div id="cmp-k5-addr" class="mono muted" style="font-size:11.5px; margin-top:8px;"></div>
+        </div>
+
+        <div class="box">
+          <div class="mat-label">
+            <span><span class="badge ok-tint">K6 Layout</span> <span class="mono">As[BK][BM]</span> (transposed!)</span>
+            <span id="cmp-k6-badge" class="badge ok-tint">1 single LDS.128!</span>
+          </div>
+          <div style="overflow-x:auto;"><div id="cmp-As-k6" class="inline-grid"></div></div>
+          <div id="cmp-k6-addr" class="mono" style="font-size:11.5px; margin-top:8px; color:var(--success);"></div>
+        </div>
+      </div>
+
+      <!-- Bs + Register File Outer Product -->
+      <div class="outer-layout">
+        <div class="stack">
+          <div>
+            <div class="mat-label">
+              <span>Shared <span class="mono">Bs[BK][16]</span> &rarr; <span id="outer-b-lds" class="badge ok-tint">1 LDS.128</span></span>
+              <span class="mono muted">reads row k = <span id="outer-b-k">0</span></span>
+            </div>
+            <div class="box"><div id="outer-Bs" class="inline-grid"></div></div>
+          </div>
+
+          <div class="box">
+            <div class="mat-label">
+              <span>Instruction Reduction per <span class="mono">k</span>-step (1 Thread)</span>
+              <span class="mono muted">K5 vs K6</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Patch</th>
+                  <th>K5 LDS.32</th>
+                  <th>K6 LDS.128</th>
+                  <th>Speedup (insns)</th>
+                </tr>
+              </thead>
+              <tbody id="lds-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="stack">
+          <div class="box stack">
+            <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; font-size:12px;">
+              <span class="bold">Thread <span id="outer-t-lbl" class="mono">5</span> Register File (<span id="outer-step-lbl" class="mono">k=0 (ready)</span>)</span>
+              <span id="outer-reuse-badge" class="badge ok-tint">2 LDS.128 &rarr; 16 FMAs</span>
+            </div>
+            <div style="overflow-x:auto;">
+              <div id="outer-reg-grid" class="inline-grid" style="gap:5px; align-items:center;"></div>
+            </div>
+            <div id="outer-eq" class="code-box" style="background:var(--card);"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: END-TO-END TRACE ================= -->
+    <section id="panel-trace" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>5. End-to-End Lifecycle: Follow Global Element <span class="mono">C[r][c]</span></h2>
+          <p>Pick any <span class="mono">(r, c)</span> in <span class="mono">C(32&times;48)</span> to trace block, thread, transposed <span class="mono">As</span>, <span class="mono">LDS.128</span>, <span class="mono">acc[m][n]</span>, and <span class="mono">STG.128</span>.</p>
+        </div>
+        <div class="controls-row">
+          <div class="ctrl-box">
+            <span class="mono muted">r=</span>
+            <input id="trace-r" type="range" min="0" max="31" value="6" style="width:78px;" />
+            <span id="trace-r-val" class="mono bold" style="min-width:20px;">6</span>
+          </div>
+          <div class="ctrl-box">
+            <span class="mono muted">c=</span>
+            <input id="trace-c" type="range" min="0" max="47" value="23" style="width:78px;" />
+            <span id="trace-c-val" class="mono bold" style="min-width:20px;">23</span>
+          </div>
+          <button id="trace-play" class="pill-btn active">Play 6 Stages</button>
+        </div>
+      </div>
+
+      <div id="trace-coords" class="coords-grid"></div>
+      <div id="trace-stages" class="stages-grid"></div>
+      <div id="trace-detail" class="code-box"></div>
+    </section>
+
+    <!-- ================= TAB 6: ANNOTATED CODE MAP ================= -->
+    <section id="panel-code" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>6. Annotated <span class="mono">k6_vec.cu</span> — Every Index Line Mapped to the Visuals</h2>
+          <p>Read the CUDA kernel top-to-bottom now that you have seen the animations. Click any button to jump straight to its visual tab.</p>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 1 — Shared Memory &amp; Block Coordinates (<span class="mono">blockIdx.x, blockIdx.y</span>)</span>
+            <button class="pill-btn" onclick="jumpTab('grid')">View in Tab 1 &rarr;</button>
+          </div>
+<pre><span class="kw">alignas</span>(<span class="nu">16</span>) __shared__ <span class="ty">float</span> <span class="hl">As[BK][BM]</span>;   <span class="cm">// A stored TRANSPOSED: word k*BM + m</span>
+<span class="kw">alignas</span>(<span class="nu">16</span>) __shared__ <span class="ty">float</span> <span class="hl">Bs[BK][BN]</span>;   <span class="cm">// B stored row-major:  word k*BN + n</span>
+
+<span class="kw">const</span> <span class="ty">int</span> block_row = blockIdx.y * BM;     <span class="cm">// grid.y = M/BM -> walks rows of A &amp; C</span>
+<span class="kw">const</span> <span class="ty">int</span> block_col = blockIdx.x * BN;     <span class="cm">// grid.x = N/BN -> walks cols of B &amp; C</span></pre>
+        </div>
+
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 2 — 1D <span class="mono">threadIdx.x</span> &rarr; 2D <span class="mono">TM&times;TN</span> Patch Ownership</span>
+            <button class="pill-btn" onclick="jumpTab('tile')">View in Tab 2 &rarr;</button>
+          </div>
+<pre><span class="kw">const</span> <span class="ty">int</span> t = threadIdx.x;                 <span class="cm">// 0 .. NT - 1, where NT = (BM/TM)*(BN/TN)</span>
+<span class="kw">const</span> <span class="ty">int</span> patches_per_row = BN / TN;       <span class="cm">// how many patches sit across 1 tile row</span>
+<span class="kw">const</span> <span class="ty">int</span> thread_row = t / patches_per_row;<span class="cm">// patch row index    (0 .. BM/TM - 1)</span>
+<span class="kw">const</span> <span class="ty">int</span> thread_col = t % patches_per_row;<span class="cm">// patch col index    (0 .. BN/TN - 1)</span>
+<span class="kw">const</span> <span class="ty">int</span> <span class="hl">row_base</span>   = thread_row * TM;    <span class="cm">// multiple of 4 (since TM % 4 == 0)</span>
+<span class="kw">const</span> <span class="ty">int</span> <span class="hl">col_base</span>   = thread_col * TN;    <span class="cm">// multiple of 4 (since TN % 4 == 0)</span></pre>
+        </div>
+
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 3 — Decoupled 1D <span class="mono">float4</span> Load Crew &amp; Transpose</span>
+            <button class="pill-btn" onclick="jumpTab('load')">View in Tab 3 &rarr;</button>
+          </div>
+<pre><span class="kw">constexpr</span> <span class="ty">int</span> A_VEC_PER_ROW = BK / <span class="nu">4</span>;      <span class="cm">// float4 packets per row of A chunk</span>
+<span class="kw">constexpr</span> <span class="ty">int</span> B_VEC_PER_ROW = BN / <span class="nu">4</span>;      <span class="cm">// float4 packets per row of B chunk</span>
+
+<span class="cm">// 3a. Load 4 horizontal floats from A (LDG.128), scatter vertically down col a_row of As[BK][BM]</span>
+<span class="kw">for</span> (<span class="ty">int</span> idx = t; idx &lt; (BM * BK) / <span class="nu">4</span>; idx += NT) {
+    <span class="kw">const</span> <span class="ty">int</span> a_row = idx / A_VEC_PER_ROW;         <span class="cm">// 0 .. BM - 1</span>
+    <span class="kw">const</span> <span class="ty">int</span> a_col = (idx % A_VEC_PER_ROW) * <span class="nu">4</span>;   <span class="cm">// 0, 4, ..., BK - 4</span>
+    <span class="kw">const</span> <span class="ty">float4</span> tmp = <span class="kw">reinterpret_cast</span>&lt;<span class="kw">const</span> <span class="ty">float4</span>*&gt;(&amp;A[(block_row + a_row) * K + (bk + a_col)])[<span class="nu">0</span>];
+    <span class="hl">As[a_col + 0][a_row] = tmp.x;</span>
+    <span class="hl">As[a_col + 1][a_row] = tmp.y;</span>
+    <span class="hl">As[a_col + 2][a_row] = tmp.z;</span>
+    <span class="hl">As[a_col + 3][a_row] = tmp.w;</span>
+}
+
+<span class="cm">// 3b. Load 4 horizontal floats from B (LDG.128) and store 4 horizontal floats into Bs (STS.128)</span>
+<span class="kw">for</span> (<span class="ty">int</span> idx = t; idx &lt; (BK * BN) / <span class="nu">4</span>; idx += NT) {
+    <span class="kw">const</span> <span class="ty">int</span> b_row = idx / B_VEC_PER_ROW;         <span class="cm">// 0 .. BK - 1</span>
+    <span class="kw">const</span> <span class="ty">int</span> b_col = (idx % B_VEC_PER_ROW) * <span class="nu">4</span>;   <span class="cm">// 0, 4, ..., BN - 4</span>
+    <span class="hl">reinterpret_cast&lt;float4*&gt;(&amp;Bs[b_row][b_col])[0]</span> =
+        <span class="kw">reinterpret_cast</span>&lt;<span class="kw">const</span> <span class="ty">float4</span>*&gt;(&amp;B[(bk + b_row) * N + (block_col + b_col)])[<span class="nu">0</span>];
+}
+__syncthreads();</pre>
+        </div>
+
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 4 — Vectorized <span class="mono">LDS.128</span> Reads &amp; Register Outer Product</span>
+            <button class="pill-btn" onclick="jumpTab('outer')">View in Tab 4 &rarr;</button>
+          </div>
+<pre><span class="kw">#pragma unroll</span>
+<span class="kw">for</span> (<span class="ty">int</span> k = <span class="nu">0</span>; k &lt; BK; ++k) {
+    <span class="cm">// Because As is [BK][BM], As[k][row_base .. row_base+TM-1] is contiguous!</span>
+    <span class="kw">#pragma unroll</span>
+    <span class="kw">for</span> (<span class="ty">int</span> m = <span class="nu">0</span>; m &lt; TM; m += <span class="nu">4</span>) {
+        <span class="kw">const</span> <span class="ty">float4</span> a_vec = <span class="hl">reinterpret_cast&lt;const float4*&gt;(&amp;As[k][row_base + m])[0]</span>;
+        regA[m+<span class="nu">0</span>] = a_vec.x; regA[m+<span class="nu">1</span>] = a_vec.y; regA[m+<span class="nu">2</span>] = a_vec.z; regA[m+<span class="nu">3</span>] = a_vec.w;
+    }
+    <span class="kw">#pragma unroll</span>
+    <span class="kw">for</span> (<span class="ty">int</span> n = <span class="nu">0</span>; n &lt; TN; n += <span class="nu">4</span>) {
+        <span class="kw">const</span> <span class="ty">float4</span> b_vec = <span class="hl">reinterpret_cast&lt;const float4*&gt;(&amp;Bs[k][col_base + n])[0]</span>;
+        regB[n+<span class="nu">0</span>] = b_vec.x; regB[n+<span class="nu">1</span>] = b_vec.y; regB[n+<span class="nu">2</span>] = b_vec.z; regB[n+<span class="nu">3</span>] = b_vec.w;
+    }
+    <span class="kw">#pragma unroll</span>
+    <span class="kw">for</span> (<span class="ty">int</span> m = <span class="nu">0</span>; m &lt; TM; ++m)
+        <span class="kw">#pragma unroll</span>
+        <span class="kw">for</span> (<span class="ty">int</span> n = <span class="nu">0</span>; n &lt; TN; ++n)
+            acc[m][n] += regA[m] * regB[n];
+}
+__syncthreads();</pre>
+        </div>
+
+        <div class="code-sec">
+          <div class="code-sec-head">
+            <span>Stage 5 — Vectorized Global Write-Back (<span class="mono">STG.128</span> via <span class="mono">make_float4</span>)</span>
+            <button class="pill-btn" onclick="jumpTab('trace')">View in Tab 5 &rarr;</button>
+          </div>
+<pre><span class="kw">#pragma unroll</span>
+<span class="kw">for</span> (<span class="ty">int</span> m = <span class="nu">0</span>; m &lt; TM; ++m) {
+    <span class="kw">#pragma unroll</span>
+    <span class="kw">for</span> (<span class="ty">int</span> n = <span class="nu">0</span>; n &lt; TN; n += <span class="nu">4</span>) {
+        <span class="hl">reinterpret_cast&lt;float4*&gt;(&amp;C[(block_row + row_base + m) * N + (block_col + col_base + n)])[0]</span> =
+            make_float4(acc[m][n+<span class="nu">0</span>], acc[m][n+<span class="nu">1</span>], acc[m][n+<span class="nu">2</span>], acc[m][n+<span class="nu">3</span>]);
+    }
+}</pre>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const M = 32, K = 16, N = 48;
+    const BM = 16, BN = 16;
+
+    // Small deterministic integers so arithmetic is effortless to verify by hand
+    const A = Array.from({ length: M }, (_, r) =>
+      Array.from({ length: K }, (_, c) => ((r * 3 + c * 2 + 1) % 4))
+    );
+    const B = Array.from({ length: K }, (_, r) =>
+      Array.from({ length: N }, (_, c) => ((r * 2 + c * 3 + 2) % 4))
+    );
+
+    const CONFIGS = {
+      '4x4_bk8': { tm: 4, tn: 4, bk: 8 },
+      '4x4_bk4': { tm: 4, tn: 4, bk: 4 },
+      '8x4_bk8': { tm: 8, tn: 4, bk: 8 },
+      '8x8_bk8': { tm: 8, tn: 8, bk: 8 },
+    };
+
+    const LANE_NAMES = ['x', 'y', 'z', 'w'];
+    const LANE_CLASSES = ['c1-tint', 'c2-tint', 'c3-tint', 'c4-tint'];
+
+    const state = {
+      tab: 'grid',
+      cfgKey: '4x4_bk8',
+      tm: 4,
+      tn: 4,
+      bk: 8,
+      bx: 1,
+      by: 0,
+      t: 5,
+      gridBk: 0,
+      loadRound: 0,
+      loadLane: -1, // -1 = ALL (x,y,z,w), 0..3 = single scatter store
+      outerK: 0,
+      outerM: 0,
+      outerN: 0,
+      outerDoneCount: 0,
+      outerAcc: [],
+      traceR: 6,
+      traceC: 23,
+      traceStage: 0,
+    };
+
+    let activeTimer = null;
+    function stopAnim() {
+      if (activeTimer) {
+        clearInterval(activeTimer);
+        activeTimer = null;
+      }
+      document.getElementById('grid-play').textContent = 'Play';
+      document.getElementById('tile-sweep').textContent = 'Sweep Threads';
+      document.getElementById('load-play').textContent = 'Play Animation';
+      document.getElementById('outer-play').textContent = 'Play';
+      document.getElementById('trace-play').textContent = 'Play 6 Stages';
+    }
+
+    function jumpTab(tabName) {
+      stopAnim();
+      state.tab = tabName;
+      renderAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function getNT() { return (BM / state.tm) * (BN / state.tn); }
+    function getPatchesPerRow() { return BN / state.tn; }
+    function getThreadCoords(t) {
+      const ppr = getPatchesPerRow();
+      const tr = Math.floor(t / ppr);
+      const tc = t % ppr;
+      return { ppr, threadRow: tr, threadCol: tc, rowBase: tr * state.tm, colBase: tc * state.tn };
+    }
+
+    function resetOuterAcc() {
+      state.outerK = 0;
+      state.outerM = 0;
+      state.outerN = 0;
+      state.outerDoneCount = 0;
+      state.outerAcc = Array.from({ length: state.tm }, () => Array(state.tn).fill(0));
+    }
+
+    function stepOuterOneFMA() {
+      if (state.outerK >= state.bk) { resetOuterAcc(); return; }
+      const { rowBase, colBase } = getThreadCoords(state.t);
+      const blockRow = state.by * BM;
+      const blockCol = state.bx * BN;
+      const m = Math.floor(state.outerDoneCount / state.tn);
+      const n = state.outerDoneCount % state.tn;
+      state.outerM = m;
+      state.outerN = n;
+      const aVal = A[blockRow + rowBase + m][state.gridBk + state.outerK];
+      const bVal = B[state.gridBk + state.outerK][blockCol + colBase + n];
+      state.outerAcc[m][n] += aVal * bVal;
+      state.outerDoneCount += 1;
+    }
+
+    function advanceOuterFMA() {
+      const totalPerK = state.tm * state.tn;
+      if (state.outerDoneCount >= totalPerK) {
+        if (state.outerK + 1 < state.bk) {
+          state.outerK += 1;
+          state.outerDoneCount = 0;
+          stepOuterOneFMA();
+        } else {
+          resetOuterAcc();
+          stepOuterOneFMA();
+        }
+      } else {
+        stepOuterOneFMA();
+      }
+    }
+
+    function advanceOuterWholeK() {
+      const totalPerK = state.tm * state.tn;
+      if (state.outerDoneCount >= totalPerK) {
+        if (state.outerK + 1 < state.bk) {
+          state.outerK += 1;
+          state.outerDoneCount = 0;
+        } else {
+          resetOuterAcc();
+        }
+      }
+      while (state.outerDoneCount < totalPerK) stepOuterOneFMA();
+    }
+
+    function makeHeaderCell(text, hi = false) {
+      const d = document.createElement('div');
+      d.className = hi ? 'cell-hdr cell-hdr-hi' : 'cell-hdr';
+      d.textContent = text;
+      return d;
+    }
+
+    function renderSummary() {
+      const nt = getNT();
+      if (state.t >= nt) state.t = nt - 1;
+      const slider = document.getElementById('thread-slider');
+      slider.max = String(nt - 1);
+      slider.value = String(state.t);
+      document.getElementById('thread-readout').textContent = String(state.t);
+
+      document.querySelectorAll('.cfg-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.cfg === state.cfgKey);
+      });
+
+      const { rowBase, colBase } = getThreadCoords(state.t);
+      const blockRow = state.by * BM;
+      const blockCol = state.bx * BN;
+
+      document.getElementById('stat-nt').textContent = String(nt);
+      document.getElementById('stat-nt-sub').textContent = `(${BM}/${state.tm})×(${BN}/${state.tn}) = ${BM/state.tm}×${BN/state.tn} patches`;
+      document.getElementById('stat-block').textContent = `(bx=${state.bx}, by=${state.by})`;
+      document.getElementById('stat-block-sub').textContent = `rows ${blockRow}..${blockRow+BM-1}, cols ${blockCol}..${blockCol+BN-1}`;
+      document.getElementById('stat-owns').textContent = `r ${rowBase}..${rowBase+state.tm-1}, c ${colBase}..${colBase+state.tn-1}`;
+      document.getElementById('stat-owns-sub').textContent = `${state.tm*state.tn} acc + ${state.tm+state.tn} reg = ${state.tm*state.tn + state.tm + state.tn} regs`;
+
+      const k6Loads = (state.tm / 4) + (state.tn / 4);
+      const k5Loads = state.tm + state.tn;
+      document.getElementById('stat-vec').textContent = `${k6Loads} LDS.128`;
+      document.getElementById('stat-vec-sub').textContent = `vs ${k5Loads} LDS.32 in K5 (4× fewer!)`;
+    }
+
+    // ================= TAB 1: GRID =================
+    function renderTabGrid() {
+      const numKChunks = K / state.bk;
+      const activeChunkIdx = Math.floor(state.gridBk / state.bk) % numKChunks;
+      state.gridBk = activeChunkIdx * state.bk;
+
+      document.getElementById('grid-bk-val').textContent = String(state.gridBk);
+      document.getElementById('grid-a-meta').textContent = `chunks ${BM}×${state.bk}`;
+      document.getElementById('grid-b-meta').textContent = `chunks ${state.bk}×${BN}`;
+
+      const gridA = document.getElementById('grid-A');
+      gridA.className = `box ${numKChunks === 4 ? 'mat-grid-4' : 'mat-grid-2'}`;
+      gridA.innerHTML = '';
+      for (let rBlk = 0; rBlk < M / BM; rBlk++) {
+        for (let kBlk = 0; kBlk < numKChunks; kBlk++) {
+          const active = rBlk === state.by && kBlk === activeChunkIdx;
+          const sameRow = rBlk === state.by;
+          const div = document.createElement('div');
+          div.className = `cell cell-col h-blk ${active ? 'c1-tint cell-pulse bold' : sameRow ? 'soft-tint' : 'cell-muted'}`;
+          div.innerHTML = `<div>r:${rBlk*BM}..${rBlk*BM+BM-1}</div><div class="muted" style="font-size:10.5px;">k:${kBlk*state.bk}..${kBlk*state.bk+state.bk-1}</div>`;
+          gridA.appendChild(div);
+        }
+      }
+
+      const gridB = document.getElementById('grid-B');
+      gridB.className = 'box mat-grid-3';
+      gridB.innerHTML = '';
+      for (let kBlk = 0; kBlk < numKChunks; kBlk++) {
+        for (let cBlk = 0; cBlk < N / BN; cBlk++) {
+          const active = kBlk === activeChunkIdx && cBlk === state.bx;
+          const sameCol = cBlk === state.bx;
+          const div = document.createElement('div');
+          div.className = `cell cell-col h-blk ${active ? 'c3-tint cell-pulse bold' : sameCol ? 'soft-tint' : 'cell-muted'}`;
+          div.innerHTML = `<div>k:${kBlk*state.bk}..${kBlk*state.bk+state.bk-1}</div><div class="muted" style="font-size:10.5px;">c:${cBlk*BN}..${cBlk*BN+BN-1}</div>`;
+          gridB.appendChild(div);
+        }
+      }
+
+      const gridC = document.getElementById('grid-C');
+      gridC.innerHTML = '';
+      for (let rBlk = 0; rBlk < M / BM; rBlk++) {
+        for (let cBlk = 0; cBlk < N / BN; cBlk++) {
+          const active = rBlk === state.by && cBlk === state.bx;
+          const div = document.createElement('div');
+          div.className = `cell cell-col cell-click h-blk ${active ? 'accent-tint cell-pulse' : 'cell-muted'}`;
+          div.innerHTML = `<div>(bx=${cBlk}, by=${rBlk})</div><div class="muted" style="font-size:10.5px;">r:${rBlk*BM}..${rBlk*BM+BM-1} c:${cBlk*BN}..${cBlk*BN+BN-1}</div>`;
+          div.onclick = () => {
+            stopAnim();
+            state.bx = cBlk;
+            state.by = rBlk;
+            resetOuterAcc();
+            renderSummary();
+            renderTabGrid();
+          };
+          gridC.appendChild(div);
+        }
+      }
+
+      const br = state.by * BM, bc = state.bx * BN;
+      document.getElementById('grid-explain').innerHTML = `
+        <div><strong>block_row</strong> = blockIdx.y * BM = ${state.by} * ${BM} = <strong>${br}</strong> &nbsp;|&nbsp; <strong>block_col</strong> = blockIdx.x * BN = ${state.bx} * ${BN} = <strong>${bc}</strong></div>
+        <div>At <strong>bk = ${state.gridBk}</strong> (chunk ${activeChunkIdx + 1}/${numKChunks}): block loads <strong>A[${br}..${br+BM-1}][${state.gridBk}..${state.gridBk+state.bk-1}]</strong> (${BM*state.bk/4} float4s, transposed into As[${state.bk}][${BM}]) and <strong>B[${state.gridBk}..${state.gridBk+state.bk-1}][${bc}..${bc+BN-1}]</strong> (${state.bk*BN/4} float4s into Bs[${state.bk}][${BN}]).</div>
+        <div class="muted">Real H100 scale (M=1,024, K=4,096, N=12,288, BM=BN=128, BK=8): grid = (96, 8) = 768 blocks; bk loops 512 times; each block does 256 LDG.128 for A + 256 LDG.128 for B per bk step.</div>
+      `;
+    }
+
+    // ================= TAB 2: 2D PATCH =================
+    function renderTabTile() {
+      const { ppr, threadRow, threadCol, rowBase, colBase } = getThreadCoords(state.t);
+      document.getElementById('tile-grid-meta').textContent = `${BM/state.tm}×${BN/state.tn} patches (${getNT()} threads)`;
+      document.getElementById('dec-t').textContent = String(state.t);
+
+      const grid = document.getElementById('tile-grid');
+      grid.style.gridTemplateColumns = `24px repeat(${BN}, 28px)`;
+      grid.innerHTML = '';
+
+      grid.appendChild(makeHeaderCell('r\\c'));
+      for (let c = 0; c < BN; c++) {
+        grid.appendChild(makeHeaderCell(String(c), c >= colBase && c < colBase + state.tn));
+      }
+
+      for (let r = 0; r < BM; r++) {
+        grid.appendChild(makeHeaderCell(String(r), r >= rowBase && r < rowBase + state.tm));
+        for (let c = 0; c < BN; c++) {
+          const owner = Math.floor(r / state.tm) * ppr + Math.floor(c / state.tn);
+          const isMine = owner === state.t;
+          const m = r - rowBase;
+          const n = c - colBase;
+          const vecStart = (c % 4 === 0);
+          const vecEnd = (c % 4 === 3);
+          const cell = document.createElement('div');
+          cell.className = `cell cell-click h-tile ${isMine ? 'accent-tint' : 'cell-muted'} ${isMine && vecStart ? 'vec-start' : ''} ${isMine && vecEnd ? 'vec-end' : ''}`;
+          cell.textContent = isMine ? `${m},${n}` : `t${owner}`;
+          cell.title = `Tile (${r}, ${c}) -> thread t=${owner}, acc[${r % state.tm}][${c % state.tn}]`;
+          cell.onclick = () => {
+            stopAnim();
+            state.t = owner;
+            resetOuterAcc();
+            renderSummary();
+            renderTabTile();
+          };
+          grid.appendChild(cell);
+        }
+      }
+
+      document.getElementById('tile-decode').innerHTML = `
+        <div>patches_per_row = BN / TN = ${BN} / ${state.tn} = <strong>${ppr}</strong></div>
+        <div>thread_row      = t / ${ppr} = ${state.t} / ${ppr} = <strong>${threadRow}</strong></div>
+        <div>thread_col      = t % ${ppr} = ${state.t} % ${ppr} = <strong>${threadCol}</strong></div>
+        <div><strong>row_base</strong>        = ${threadRow} * ${state.tm} = <strong>${rowBase}</strong> <span class="muted">(rows ${rowBase}..${rowBase+state.tm-1}, aligned %4 == 0)</span></div>
+        <div><strong>col_base</strong>        = ${threadCol} * ${state.tn} = <strong>${colBase}</strong> <span class="muted">(cols ${colBase}..${colBase+state.tn-1}, aligned %4 == 0)</span></div>
+        <div style="margin-top:6px; color:var(--success);">
+          At each k: reads <strong>${state.tm/4} float4</strong> from As[k][${rowBase}..${rowBase+state.tm-1}] &amp; <strong>${state.tn/4} float4</strong> from Bs[k][${colBase}..${colBase+state.tn-1}].
+        </div>
+      `;
+    }
+
+    // ================= TAB 3: FLOAT4 LOAD & TRANSPOSE =================
+    function renderTabLoad() {
+      const nt = getNT();
+      const aTotalVecs = (BM * state.bk) / 4;
+      const bTotalVecs = (state.bk * BN) / 4;
+      const aVecPerRow = state.bk / 4;
+      const bVecPerRow = BN / 4;
+      const maxRounds = Math.max(Math.ceil(aTotalVecs / nt), Math.ceil(bTotalVecs / nt));
+      if (state.loadRound >= maxRounds) state.loadRound = 0;
+
+      document.getElementById('load-round-val').textContent = `${state.loadRound + 1} / ${maxRounds}`;
+      document.getElementById('load-lane-val').textContent =
+        state.loadLane === -1 ? 'ALL (x,y,z,w)' : `tmp.${LANE_NAMES[state.loadLane]} (+${state.loadLane})`;
+      document.getElementById('load-a-meta').textContent = `${aTotalVecs} float4s • ${Math.ceil(aTotalVecs/nt)} round(s) • a_vec_per_row = ${aVecPerRow}`;
+      document.getElementById('load-b-meta').textContent = `${bTotalVecs} float4s • ${Math.ceil(bTotalVecs/nt)} round(s) • b_vec_per_row = ${bVecPerRow}`;
+
+      const myAIdx = state.loadRound * nt + state.t;
+      const myAActive = myAIdx < aTotalVecs;
+      const myARow = Math.floor(myAIdx / aVecPerRow);
+      const myACol = (myAIdx % aVecPerRow) * 4;
+      document.getElementById('load-a-col-lbl').textContent = myAActive ? String(myARow) : '(idle)';
+
+      // 3a-left: Global A chunk (BM x BK)
+      const gA = document.getElementById('load-A-glob');
+      gA.style.gridTemplateColumns = `24px repeat(${state.bk}, 34px)`;
+      gA.innerHTML = '';
+      gA.appendChild(makeHeaderCell('r\\k'));
+      for (let k = 0; k < state.bk; k++) gA.appendChild(makeHeaderCell(String(k), myAActive && k >= myACol && k < myACol + 4));
+
+      for (let r = 0; r < BM; r++) {
+        gA.appendChild(makeHeaderCell(String(r), myAActive && r === myARow));
+        for (let k = 0; k < state.bk; k++) {
+          const vecIdx = r * aVecPerRow + Math.floor(k / 4);
+          const ownerT = vecIdx % nt;
+          const rnd = Math.floor(vecIdx / nt);
+          const lane = k % 4;
+          const isMyVec = (rnd === state.loadRound && ownerT === state.t);
+          const isLaneFocus = isMyVec && (state.loadLane === -1 || state.loadLane === lane);
+
+          let cls = 'cell-muted';
+          if (rnd < state.loadRound) cls = 'ok-tint dim';
+          else if (rnd === state.loadRound) {
+            if (isLaneFocus) cls = `${LANE_CLASSES[lane]} cell-pulse bold`;
+            else if (isMyVec) cls = 'accent-tint dim';
+            else cls = 'soft-tint';
+          }
+          const cell = document.createElement('div');
+          cell.className = `cell h-smem ${cls} ${lane === 0 ? 'vec-start' : ''} ${lane === 3 ? 'vec-end' : ''}`;
+          cell.textContent = isMyVec ? `.${LANE_NAMES[lane]}` : `t${ownerT}`;
+          cell.title = `A_chunk[${r}][${k}] | float4 idx=${vecIdx} (round ${rnd+1}, t=${ownerT}, lane .${LANE_NAMES[lane]})`;
+          gA.appendChild(cell);
+        }
+      }
+
+      // 3a-right: Transposed Shared As[BK][BM]
+      const gAs = document.getElementById('load-As-trans');
+      gAs.style.gridTemplateColumns = `24px repeat(${BM}, 26px)`;
+      gAs.innerHTML = '';
+      gAs.appendChild(makeHeaderCell('k\\m'));
+      for (let m = 0; m < BM; m++) gAs.appendChild(makeHeaderCell(String(m), myAActive && m === myARow));
+
+      for (let k = 0; k < state.bk; k++) {
+        gAs.appendChild(makeHeaderCell(String(k), myAActive && k >= myACol && k < myACol + 4));
+        for (let m = 0; m < BM; m++) {
+          // As[k][m] came from A_chunk[m][k]
+          const vecIdx = m * aVecPerRow + Math.floor(k / 4);
+          const ownerT = vecIdx % nt;
+          const rnd = Math.floor(vecIdx / nt);
+          const lane = k % 4;
+          const isMyVec = (rnd === state.loadRound && ownerT === state.t);
+          const isLaneFocus = isMyVec && (state.loadLane === -1 || state.loadLane === lane);
+
+          let cls = 'cell-muted';
+          if (rnd < state.loadRound) cls = 'ok-tint dim';
+          else if (rnd === state.loadRound) {
+            if (isLaneFocus) cls = `${LANE_CLASSES[lane]} cell-pulse bold`;
+            else if (isMyVec) cls = 'accent-tint dim';
+            else cls = 'soft-tint';
+          }
+          const cell = document.createElement('div');
+          cell.className = `cell h-smem ${cls}`;
+          cell.textContent = isMyVec ? `.${LANE_NAMES[lane]}` : `t${ownerT}`;
+          cell.title = `As[${k}][${m}] (word ${k*BM+m}) <- A_chunk[${m}][${k}] by t=${ownerT} (.${LANE_NAMES[lane]})`;
+          gAs.appendChild(cell);
+        }
+      }
+
+      const br = state.by * BM, bc = state.bx * BN;
+      document.getElementById('load-a-formula').innerHTML = myAActive ? `
+        <div><strong>Thread t=${state.t} in Round ${state.loadRound+1}:</strong> idx = ${state.loadRound}*${nt} + ${state.t} = <strong>${myAIdx}</strong> &lt; ${aTotalVecs}</div>
+        <div>a_row = ${myAIdx} / ${aVecPerRow} = <strong>${myARow}</strong> &nbsp;|&nbsp; a_col = (${myAIdx} % ${aVecPerRow}) * 4 = <strong>${myACol}</strong></div>
+        <div><span class="badge c1-tint">LDG.128</span> tmp = float4 at <strong>A[${br + myARow}][${state.gridBk + myACol}..${state.gridBk + myACol + 3}]</strong> (4 horizontal neighbors!)</div>
+        <div><span class="badge warn-tint">4x STS.32</span> Scatter vertically into column <strong>m=${myARow}</strong> of <span class="mono">As</span>:
+          <span style="color:var(--chart-1)">As[${myACol+0}][${myARow}]=tmp.x</span>,
+          <span style="color:var(--chart-2)">As[${myACol+1}][${myARow}]=tmp.y</span>,
+          <span style="color:var(--chart-3)">As[${myACol+2}][${myARow}]=tmp.z</span>,
+          <span style="color:var(--chart-4)">As[${myACol+3}][${myARow}]=tmp.w</span>
+        </div>
+      ` : `
+        <div><strong>Thread t=${state.t} in Round ${state.loadRound+1}:</strong> idx = ${myAIdx} &ge; ${aTotalVecs} &rarr; loop finished for A (predicated off, no out-of-bounds read!).</div>
+      `;
+
+      // 3b: Bs[BK][BN]
+      const myBIdx = state.loadRound * nt + state.t;
+      const myBActive = myBIdx < bTotalVecs;
+      const myBRow = Math.floor(myBIdx / bVecPerRow);
+      const myBCol = (myBIdx % bVecPerRow) * 4;
+
+      const gBs = document.getElementById('load-Bs');
+      gBs.style.gridTemplateColumns = `24px repeat(${BN}, 34px)`;
+      gBs.innerHTML = '';
+      gBs.appendChild(makeHeaderCell('k\\c'));
+      for (let c = 0; c < BN; c++) gBs.appendChild(makeHeaderCell(String(c), myBActive && c >= myBCol && c < myBCol + 4));
+
+      for (let k = 0; k < state.bk; k++) {
+        gBs.appendChild(makeHeaderCell(String(k), myBActive && k === myBRow));
+        for (let c = 0; c < BN; c++) {
+          const vecIdx = k * bVecPerRow + Math.floor(c / 4);
+          const ownerT = vecIdx % nt;
+          const rnd = Math.floor(vecIdx / nt);
+          const lane = c % 4;
+          const isMyVec = (rnd === state.loadRound && ownerT === state.t);
+
+          let cls = 'cell-muted';
+          if (rnd < state.loadRound) cls = 'ok-tint dim';
+          else if (rnd === state.loadRound) cls = isMyVec ? 'accent-tint cell-pulse' : 'c1-tint';
+
+          const cell = document.createElement('div');
+          cell.className = `cell h-smem ${cls} ${lane === 0 ? 'vec-start' : ''} ${lane === 3 ? 'vec-end' : ''}`;
+          cell.textContent = isMyVec ? `t${ownerT}.${LANE_NAMES[lane]}` : `t${ownerT}`;
+          cell.title = `Bs[${k}][${c}] | float4 idx=${vecIdx} (round ${rnd+1}, t=${ownerT})`;
+          gBs.appendChild(cell);
+        }
+      }
+
+      document.getElementById('load-b-formula').innerHTML = myBActive ? `
+        <div><strong>Thread t=${state.t} in Round ${state.loadRound+1}:</strong> idx = ${myBIdx} &lt; ${bTotalVecs} &rarr; b_row = ${myBIdx}/${bVecPerRow} = <strong>${myBRow}</strong>, b_col = (${myBIdx}%${bVecPerRow})*4 = <strong>${myBCol}</strong></div>
+        <div><span class="badge ok-tint">LDG.128 &rarr; STS.128</span> <strong>Bs[${myBRow}][${myBCol}..${myBCol+3}]</strong> = <strong>B[${state.gridBk + myBRow}][${bc + myBCol}..${bc + myBCol + 3}]</strong> (1 single 16-byte copy!)</div>
+      ` : `
+        <div><strong>Thread t=${state.t} in Round ${state.loadRound+1}:</strong> idx = ${myBIdx} &ge; ${bTotalVecs} &rarr; loop finished for B.</div>
+      `;
+    }
+
+    // ================= TAB 4: LDS.128 & OUTER PRODUCT =================
+    function renderTabOuter() {
+      const { rowBase, colBase } = getThreadCoords(state.t);
+      const blockRow = state.by * BM;
+      const blockCol = state.bx * BN;
+      const k = state.outerK;
+      const curM = state.outerM;
+      const curN = state.outerN;
+      const hasStarted = state.outerDoneCount > 0;
+
+      document.getElementById('outer-k-val').textContent = String(k);
+      document.getElementById('outer-k-max').textContent = String(state.bk - 1);
+      document.getElementById('outer-b-k').textContent = String(k);
+      document.getElementById('outer-t-lbl').textContent = String(state.t);
+      document.getElementById('outer-step-lbl').textContent = hasStarted
+        ? `k=${k}, FMA ${state.outerDoneCount}/${state.tm*state.tn} (m=${curM}, n=${curN})`
+        : `k=${k} (ready)`;
+
+      const aLDS = state.tm / 4;
+      const bLDS = state.tn / 4;
+      document.getElementById('cmp-k5-badge').textContent = `${state.tm} separate LDS.32`;
+      document.getElementById('cmp-k6-badge').textContent = `${aLDS} LDS.128!`;
+      document.getElementById('outer-b-lds').textContent = `${bLDS} LDS.128`;
+      document.getElementById('outer-reuse-badge').textContent = `${aLDS + bLDS} LDS.128 → ${state.tm*state.tn} FMAs`;
+
+      // K5 layout: As[BM][BK]
+      const k5El = document.getElementById('cmp-As-k5');
+      k5El.style.gridTemplateColumns = `22px repeat(${state.bk}, 34px)`;
+      k5El.innerHTML = '';
+      k5El.appendChild(makeHeaderCell('m\\k'));
+      for (let c = 0; c < state.bk; c++) k5El.appendChild(makeHeaderCell(String(c), c === k));
+      const k5Addrs = [];
+      for (let r = 0; r < BM; r++) {
+        const isMine = r >= rowBase && r < rowBase + state.tm;
+        k5El.appendChild(makeHeaderCell(String(r), isMine));
+        for (let c = 0; c < state.bk; c++) {
+          const hit = isMine && c === k;
+          const active = hasStarted && hit && (r - rowBase === curM);
+          if (hit) k5Addrs.push(r * state.bk + c);
+          const d = document.createElement('div');
+          d.className = `cell h-smem ${active ? 'err-tint cell-pulse bold' : hit ? 'err-tint' : 'cell-muted'}`;
+          d.textContent = String(A[blockRow + r][state.gridBk + c]);
+          d.title = `K5 As[${r}][${c}] | word addr = ${r*state.bk + c}`;
+          k5El.appendChild(d);
+        }
+      }
+      document.getElementById('cmp-k5-addr').textContent =
+        `Word addrs read at k=${k}: [${k5Addrs.join(', ')}] — strided by BK=${state.bk} (cannot pack into float4!)`;
+
+      // K6 layout: As[BK][BM]
+      const k6El = document.getElementById('cmp-As-k6');
+      k6El.style.gridTemplateColumns = `22px repeat(${BM}, 26px)`;
+      k6El.innerHTML = '';
+      k6El.appendChild(makeHeaderCell('k\\m'));
+      for (let m = 0; m < BM; m++) k6El.appendChild(makeHeaderCell(String(m), m >= rowBase && m < rowBase + state.tm));
+      const k6Addrs = [];
+      for (let r = 0; r < state.bk; r++) {
+        k6El.appendChild(makeHeaderCell(String(r), r === k));
+        for (let m = 0; m < BM; m++) {
+          const isMine = m >= rowBase && m < rowBase + state.tm;
+          const hit = r === k && isMine;
+          const active = hasStarted && hit && (m - rowBase === curM);
+          if (hit) k6Addrs.push(r * BM + m);
+          const lane = (m - rowBase) % 4;
+          const d = document.createElement('div');
+          d.className = `cell h-smem ${active ? 'ok-tint cell-pulse-ok bold' : hit ? 'ok-tint' : 'cell-muted'} ${hit && lane === 0 ? 'vec-start' : ''} ${hit && lane === 3 ? 'vec-end' : ''}`;
+          d.textContent = String(A[blockRow + m][state.gridBk + r]);
+          d.title = `K6 As[${r}][${m}] | word addr = ${r*BM + m}`;
+          k6El.appendChild(d);
+        }
+      }
+      document.getElementById('cmp-k6-addr').textContent =
+        `Word addrs read at k=${k}: [${k6Addrs.join(', ')}] — CONTIGUOUS from multiple of 4 → ${aLDS} float4 LDS.128!`;
+
+      // Bs[BK][BN]
+      const bsEl = document.getElementById('outer-Bs');
+      bsEl.style.gridTemplateColumns = `22px repeat(${BN}, 26px)`;
+      bsEl.innerHTML = '';
+      bsEl.appendChild(makeHeaderCell('k\\n'));
+      for (let c = 0; c < BN; c++) bsEl.appendChild(makeHeaderCell(String(c), c >= colBase && c < colBase + state.tn));
+      for (let r = 0; r < state.bk; r++) {
+        bsEl.appendChild(makeHeaderCell(String(r), r === k));
+        for (let c = 0; c < BN; c++) {
+          const hit = r === k && c >= colBase && c < colBase + state.tn;
+          const active = hasStarted && hit && (c - colBase === curN);
+          const lane = (c - colBase) % 4;
+          const d = document.createElement('div');
+          d.className = `cell h-smem ${active ? 'c3-tint cell-pulse-ok bold' : hit ? 'c3-tint' : 'cell-muted'} ${hit && lane === 0 ? 'vec-start' : ''} ${hit && lane === 3 ? 'vec-end' : ''}`;
+          d.textContent = String(B[state.gridBk + r][blockCol + c]);
+          d.title = `Bs[${r}][${c}] | word addr = ${r*BN + c}`;
+          bsEl.appendChild(d);
+        }
+      }
+
+      // Register outer-product grid
+      const regGrid = document.getElementById('outer-reg-grid');
+      regGrid.style.gridTemplateColumns = `68px repeat(${state.tn}, 50px)`;
+      regGrid.innerHTML = '';
+
+      const corner = document.createElement('div');
+      corner.className = 'cell-hdr';
+      corner.textContent = 'regA \\ regB';
+      regGrid.appendChild(corner);
+
+      for (let n = 0; n < state.tn; n++) {
+        const bVal = B[state.gridBk + k][blockCol + colBase + n];
+        const active = hasStarted && n === curN;
+        const d = document.createElement('div');
+        d.className = `cell cell-col h-reg ${active ? 'c3-tint cell-pulse-ok bold' : 'c3-tint'}`;
+        d.innerHTML = `<div style="font-size:10px;" class="muted">regB[${n}]</div><div class="bold">${bVal}</div>`;
+        regGrid.appendChild(d);
+      }
+
+      for (let m = 0; m < state.tm; m++) {
+        const aVal = A[blockRow + rowBase + m][state.gridBk + k];
+        const activeA = hasStarted && m === curM;
+        const aCell = document.createElement('div');
+        aCell.className = `cell cell-col h-reg ${activeA ? 'c1-tint cell-pulse bold' : 'c1-tint'}`;
+        aCell.innerHTML = `<div style="font-size:10px;" class="muted">regA[${m}]</div><div class="bold">${aVal}</div>`;
+        regGrid.appendChild(aCell);
+
+        for (let n = 0; n < state.tn; n++) {
+          const idxFlat = m * state.tn + n;
+          const isCur = hasStarted && m === curM && n === curN;
+          const isDone = idxFlat < state.outerDoneCount;
+          const accCell = document.createElement('div');
+          accCell.className = `cell cell-col h-reg ${isCur ? 'accent-tint cell-pulse' : isDone ? 'soft-tint' : 'cell-muted'}`;
+          accCell.innerHTML = `<div style="font-size:9.5px;" class="muted">acc[${m}][${n}]</div><div class="bold">${state.outerAcc[m][n]}</div>`;
+          regGrid.appendChild(accCell);
+        }
+      }
+
+      const eq = document.getElementById('outer-eq');
+      if (!hasStarted) {
+        eq.innerHTML = `
+          <div><strong>Step k=${k} — 16-Byte SMEM Loads:</strong></div>
+          <div>&bull; <span class="badge ok-tint">${aLDS}x LDS.128</span> <span class="mono">regA[0..${state.tm-1}] &larr; As[${k}][${rowBase}..${rowBase+state.tm-1}]</span></div>
+          <div>&bull; <span class="badge ok-tint">${bLDS}x LDS.128</span> <span class="mono">regB[0..${state.tn-1}] &larr; Bs[${k}][${colBase}..${colBase+state.tn-1}]</span></div>
+          <div class="muted" style="margin-top:4px;">Press <strong>Step FMA</strong> or <strong>Play</strong> to watch all ${state.tm*state.tn} register FMAs fire with 0 extra SMEM reads!</div>
+        `;
+      } else {
+        const aVal = A[blockRow + rowBase + curM][state.gridBk + k];
+        const bVal = B[state.gridBk + k][blockCol + colBase + curN];
+        const newSum = state.outerAcc[curM][curN];
+        const prevSum = newSum - aVal * bVal;
+        eq.innerHTML = `
+          <div class="muted">// Register FMA (0 extra SMEM reads!):</div>
+          <div>acc[${curM}][${curN}] += regA[${curM}] * regB[${curN}] &rarr; ${prevSum} + (${aVal} * ${bVal}) = <strong>${newSum}</strong></div>
+          <div class="muted">regA[${curM}] came from As[${k}][${rowBase+curM}] (via LDS.128 #${Math.floor(curM/4)+1}); regB[${curN}] came from Bs[${k}][${colBase+curN}] (via LDS.128 #${Math.floor(curN/4)+1}).</div>
+        `;
+      }
+
+      // Instruction reduction table
+      const rows = [
+        { tm: 4, tn: 4 }, { tm: 4, tn: 8 }, { tm: 8, tn: 4 }, { tm: 8, tn: 8 }, { tm: 8, tn: 16 },
+      ];
+      const tb = document.getElementById('lds-table-body');
+      tb.innerHTML = '';
+      for (const r of rows) {
+        const k5 = r.tm + r.tn;
+        const k6 = r.tm / 4 + r.tn / 4;
+        const cur = (r.tm === state.tm && r.tn === state.tn);
+        const tr = document.createElement('tr');
+        if (cur) tr.style.background = 'rgba(99,102,241,0.16)';
+        tr.innerHTML = `
+          <td class="bold">${r.tm}&times;${r.tn}${cur ? ' *' : ''}</td>
+          <td>${k5} insns</td>
+          <td class="bold" style="color:var(--success)">${k6} insns</td>
+          <td>4.0&times; fewer</td>
+        `;
+        tb.appendChild(tr);
+      }
+    }
+
+    // ================= TAB 5: FULL LIFECYCLE =================
+    function renderTabTrace() {
+      const r = state.traceR;
+      const c = state.traceC;
+      document.getElementById('trace-r').value = String(r);
+      document.getElementById('trace-c').value = String(c);
+      document.getElementById('trace-r-val').textContent = String(r);
+      document.getElementById('trace-c-val').textContent = String(c);
+
+      const bx = Math.floor(c / BN);
+      const by = Math.floor(r / BM);
+      const lr = r % BM;
+      const lc = c % BN;
+      const ppr = getPatchesPerRow();
+      const tr = Math.floor(lr / state.tm);
+      const tc = Math.floor(lc / state.tn);
+      const t = tr * ppr + tc;
+      const rowBase = tr * state.tm;
+      const colBase = tc * state.tn;
+      const accM = lr % state.tm;
+      const accN = lc % state.tn;
+      const storeNBase = Math.floor(accN / 4) * 4;
+      const storeLane = LANE_NAMES[accN % 4];
+
+      // Compute exact partial sums across chunks
+      const numChunks = K / state.bk;
+      const chunkSums = [];
+      let total = 0;
+      for (let ch = 0; ch < numChunks; ch++) {
+        let s = 0, terms = [];
+        for (let k = ch * state.bk; k < (ch + 1) * state.bk; k++) {
+          s += A[r][k] * B[k][c];
+          terms.push(`${A[r][k]}·${B[k][c]}`);
+        }
+        chunkSums.push({ bk: ch * state.bk, sum: s, terms });
+        total += s;
+      }
+
+      document.getElementById('trace-coords').innerHTML = `
+        <div class="box"><div class="muted" style="font-size:11.5px;">Block (bx, by)</div><div class="stat-val">(${bx}, ${by})</div><div class="stat-sub">c/${BN}=${bx}, r/${BM}=${by}</div></div>
+        <div class="box"><div class="muted" style="font-size:11.5px;">Tile Local (lr, lc)</div><div class="stat-val">(${lr}, ${lc})</div><div class="stat-sub">r%${BM}=${lr}, c%${BN}=${lc}</div></div>
+        <div class="box"><div class="muted" style="font-size:11.5px;">Thread t</div><div class="stat-val">t = ${t}</div><div class="stat-sub">tr=${tr}, tc=${tc} (${tr}×${ppr}+${tc})</div></div>
+        <div class="box"><div class="muted" style="font-size:11.5px;">Register Slot</div><div class="stat-val">acc[${accM}][${accN}]</div><div class="stat-sub">final = ${total}</div></div>
+        <div class="box"><div class="muted" style="font-size:11.5px;">STG.128 Packet</div><div class="stat-val">n=${storeNBase}..${storeNBase+3} (.${storeLane})</div><div class="stat-sub">C[${r}][${bx*BN+colBase+storeNBase}..+3]</div></div>
+      `;
+
+      const ch0 = chunkSums[0];
+      const restSum = total - ch0.sum;
+      const stages = [
+        {
+          title: '1. Launch', sub: `Block (${bx},${by}), t=${t}`,
+          body: `
+            <div><strong>Stage 1 — Grid Launch &amp; 2D Patch Ownership</strong></div>
+            <div>Block (bx=${bx}, by=${by}) owns C[${by*BM}..${by*BM+BM-1}][${bx*BN}..${bx*BN+BN-1}].</div>
+            <div>Inside that ${BM}&times;${BN} tile, C[${r}][${c}] sits at local (lr=${lr}, lc=${lc}).</div>
+            <div>thread_row = ${lr}/${state.tm} = ${tr}, thread_col = ${lc}/${state.tn} = ${tc} &rarr; <strong>threadIdx.x = ${t}</strong>.</div>
+            <div>row_base = ${rowBase}, col_base = ${colBase}; element lives in <strong>acc[${accM}][${accN}] = 0.0f</strong>.</div>
+          `
+        },
+        {
+          title: '2. float4 Load bk=0', sub: 'Transpose As + Bs',
+          body: `
+            <div><strong>Stage 2 — Cooperative float4 Load (bk = 0)</strong></div>
+            <div>All NT=${getNT()} threads load ${BM*state.bk/4} float4s from A[${by*BM}..${by*BM+BM-1}][0..${state.bk-1}] via <strong>LDG.128</strong> and scatter them vertically into transposed <strong>As[0..${state.bk-1}][0..${BM-1}]</strong>.</div>
+            <div>Specifically, row r=${r} (local m=${lr}) now sits down <strong>column ${lr}</strong> of As: As[0..${state.bk-1}][${lr}].</div>
+            <div>Meanwhile B[0..${state.bk-1}][${bx*BN}..${bx*BN+BN-1}] is copied straight into Bs via <strong>LDG.128 &rarr; STS.128</strong>, then <strong>__syncthreads()</strong>.</div>
+          `
+        },
+        {
+          title: '3. LDS.128 + Outer', sub: `bk=0: +${ch0.sum}`,
+          body: `
+            <div><strong>Stage 3 — Vectorized SMEM Reads &amp; Outer Products (bk = 0)</strong></div>
+            <div>For each k = 0..${state.bk-1}:</div>
+            <div>&bull; Thread ${t} loads regA[0..${state.tm-1}] from <strong>As[k][${rowBase}..${rowBase+state.tm-1}]</strong> in <strong>${state.tm/4} LDS.128</strong> (contiguous because As is transposed!).</div>
+            <div>&bull; Thread ${t} loads regB[0..${state.tn-1}] from <strong>Bs[k][${colBase}..${colBase+state.tn-1}]</strong> in <strong>${state.tn/4} LDS.128</strong>.</div>
+            <div>&bull; Slot acc[${accM}][${accN}] accumulates: ${ch0.terms.join(' + ')} = <strong>${ch0.sum}</strong>.</div>
+            <div>Then <strong>__syncthreads()</strong> before the next bk chunk overwrites As and Bs.</div>
+          `
+        },
+        {
+          title: '4. Remaining bk', sub: `${numChunks-1} more chunk(s)`,
+          body: `
+            <div><strong>Stage 4 — Remaining Chunks Along K (bk = ${state.bk} .. ${K - state.bk})</strong></div>
+            ${chunkSums.slice(1).map(ch =>
+              `<div>&bull; <strong>bk = ${ch.bk}</strong> (k = ${ch.bk}..${ch.bk+state.bk-1}): ${ch.terms.join(' + ')} = <strong>${ch.sum}</strong></div>`
+            ).join('')}
+            <div style="margin-top:4px;">Running sum in register <strong>acc[${accM}][${accN}]</strong>: ${ch0.sum} + ${restSum} = <strong>${total}</strong>.</div>
+          `
+        },
+        {
+          title: '5. Pack float4', sub: `make_float4(..., .${storeLane})`,
+          body: `
+            <div><strong>Stage 5 — Pack 4 Horizontal Accumulators into a float4</strong></div>
+            <div>For patch row m = ${accM} (global row ${r}), the write-back loop steps n = 0, 4, ..., ${state.tn - 4}.</div>
+            <div>At <strong>n = ${storeNBase}</strong>, thread ${t} packs <strong>acc[${accM}][${storeNBase}..${storeNBase+3}]</strong> using <span class="mono">make_float4(...)</span>.</div>
+            <div>Our element <strong>acc[${accM}][${accN}] = ${total}</strong> sits in lane <strong>.${storeLane}</strong> of that 16-byte register vector.</div>
+          `
+        },
+        {
+          title: '6. STG.128 Store', sub: `C[${r}][${c}] = ${total}`,
+          body: `
+            <div><strong>Stage 6 — 16-Byte Global Store (STG.128)</strong></div>
+            <div>Global start address: <span class="mono">&amp;C[(${by*BM} + ${rowBase} + ${accM}) * ${N} + (${bx*BN} + ${colBase} + ${storeNBase})]</span> = <span class="mono">&amp;C[${r}][${bx*BN + colBase + storeNBase}]</span> (16-byte aligned!).</div>
+            <div>One single <strong>STG.128</strong> writes 4 consecutive floats <span class="mono">C[${r}][${bx*BN+colBase+storeNBase}..${bx*BN+colBase+storeNBase+3}]</span>, landing <strong>${total}</strong> at <strong>C[${r}][${c}]</strong> (flat index ${r*N + c}).</div>
+          `
+        }
+      ];
+
+      const stagesEl = document.getElementById('trace-stages');
+      stagesEl.innerHTML = '';
+      stages.forEach((st, idx) => {
+        const btn = document.createElement('button');
+        btn.className = `stage-btn ${idx === state.traceStage ? 'accent-tint cell-pulse' : idx < state.traceStage ? 'ok-tint dim' : ''}`;
+        btn.innerHTML = `<div class="bold" style="font-size:12px;">${st.title}</div><div class="mono muted" style="font-size:11px; margin-top:2px;">${st.sub}</div>`;
+        btn.onclick = () => { stopAnim(); state.traceStage = idx; renderTabTrace(); };
+        stagesEl.appendChild(btn);
+      });
+
+      document.getElementById('trace-detail').innerHTML = stages[state.traceStage].body;
+    }
+
+    function renderAll() {
+      renderSummary();
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== `panel-${state.tab}`));
+      if (state.tab === 'grid') renderTabGrid();
+      else if (state.tab === 'tile') renderTabTile();
+      else if (state.tab === 'load') renderTabLoad();
+      else if (state.tab === 'outer') renderTabOuter();
+      else if (state.tab === 'trace') renderTabTrace();
+    }
+
+    // Event bindings
+    document.querySelectorAll('.cfg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        stopAnim();
+        state.cfgKey = btn.dataset.cfg;
+        const cfg = CONFIGS[state.cfgKey];
+        state.tm = cfg.tm;
+        state.tn = cfg.tn;
+        state.bk = cfg.bk;
+        state.gridBk = 0;
+        state.loadRound = 0;
+        state.loadLane = -1;
+        resetOuterAcc();
+        renderAll();
+      });
+    });
+
+    document.getElementById('thread-slider').addEventListener('input', e => {
+      stopAnim();
+      state.t = Number(e.target.value);
+      resetOuterAcc();
+      renderAll();
+    });
+
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => { stopAnim(); state.tab = btn.dataset.tab; renderAll(); });
+    });
+
+    document.getElementById('grid-bk-step').addEventListener('click', () => {
+      stopAnim(); state.gridBk = (state.gridBk + state.bk) % K; resetOuterAcc(); renderTabGrid();
+    });
+    document.getElementById('grid-play').addEventListener('click', () => {
+      if (activeTimer) { stopAnim(); return; }
+      document.getElementById('grid-play').textContent = 'Pause';
+      activeTimer = setInterval(() => { state.gridBk = (state.gridBk + state.bk) % K; renderTabGrid(); }, 900);
+    });
+
+    document.getElementById('tile-step').addEventListener('click', () => {
+      stopAnim(); state.t = (state.t + 1) % getNT(); resetOuterAcc(); renderAll();
+    });
+    document.getElementById('tile-sweep').addEventListener('click', () => {
+      if (activeTimer) { stopAnim(); return; }
+      document.getElementById('tile-sweep').textContent = 'Pause';
+      activeTimer = setInterval(() => { state.t = (state.t + 1) % getNT(); renderSummary(); renderTabTile(); }, 450);
+    });
+
+    document.getElementById('load-round-step').addEventListener('click', () => {
+      stopAnim();
+      const nt = getNT();
+      const maxR = Math.max(Math.ceil((BM * state.bk / 4) / nt), Math.ceil((state.bk * BN / 4) / nt));
+      state.loadRound = (state.loadRound + 1) % maxR;
+      renderTabLoad();
+    });
+    document.getElementById('load-lane-step').addEventListener('click', () => {
+      stopAnim();
+      state.loadLane = state.loadLane >= 3 ? -1 : state.loadLane + 1;
+      renderTabLoad();
+    });
+    document.getElementById('load-play').addEventListener('click', () => {
+      if (activeTimer) { stopAnim(); return; }
+      document.getElementById('load-play').textContent = 'Pause';
+      state.loadLane = 0;
+      renderTabLoad();
+      activeTimer = setInterval(() => {
+        const nt = getNT();
+        const maxR = Math.max(Math.ceil((BM * state.bk / 4) / nt), Math.ceil((state.bk * BN / 4) / nt));
+        if (state.loadLane < 3) {
+          state.loadLane += 1;
+        } else {
+          state.loadLane = 0;
+          state.loadRound = (state.loadRound + 1) % maxR;
+        }
+        renderTabLoad();
+      }, 750);
+    });
+
+    document.getElementById('outer-step-fma').addEventListener('click', () => {
+      stopAnim(); advanceOuterFMA(); renderTabOuter();
+    });
+    document.getElementById('outer-step-k').addEventListener('click', () => {
+      stopAnim(); advanceOuterWholeK(); renderTabOuter();
+    });
+    document.getElementById('outer-reset').addEventListener('click', () => {
+      stopAnim(); resetOuterAcc(); renderTabOuter();
+    });
+    document.getElementById('outer-play').addEventListener('click', () => {
+      if (activeTimer) { stopAnim(); return; }
+      document.getElementById('outer-play').textContent = 'Pause';
+      activeTimer = setInterval(() => { advanceOuterFMA(); renderTabOuter(); }, 400);
+    });
+
+    document.getElementById('trace-r').addEventListener('input', e => {
+      stopAnim(); state.traceR = Number(e.target.value); renderTabTrace();
+    });
+    document.getElementById('trace-c').addEventListener('input', e => {
+      stopAnim(); state.traceC = Number(e.target.value); renderTabTrace();
+    });
+    document.getElementById('trace-play').addEventListener('click', () => {
+      if (activeTimer) { stopAnim(); return; }
+      document.getElementById('trace-play').textContent = 'Pause';
+      state.traceStage = 0;
+      renderTabTrace();
+      activeTimer = setInterval(() => { state.traceStage = (state.traceStage + 1) % 6; renderTabTrace(); }, 1350);
+    });
+
+    resetOuterAcc();
+    renderAll();
+  </script>
+</body>
+</html>
