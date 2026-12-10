@@ -1,0 +1,888 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Problem 9 (patch) — 2D Thread Patch &amp; Register Wall Visualizer</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --card-border: #2c3b52;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --chart-3: #34d399;
+      --chart-4: #fbbf24;
+      --chart-5: #fb7185;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 16px 40px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 13.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted-foreground); }
+    .bold { font-weight: 700; }
+    .container { max-width: 1140px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .hidden { display: none !important; }
+
+    /* Header */
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .header h1 { margin: 0 0 2px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+    .ctrl-box {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 5px 8px;
+    }
+    input[type="range"] { accent-color: var(--primary); width: 96px; cursor: pointer; }
+
+    /* Buttons & Tabs */
+    .pill-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--content); color: var(--foreground);
+      font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 130ms ease; white-space: nowrap;
+    }
+    .pill-btn:hover { border-color: var(--primary); }
+    .pill-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .pill-btn.cliff { border-color: rgba(248, 113, 113, 0.55); color: var(--error); }
+    .pill-btn.cliff.active { background: var(--error); border-color: var(--error); color: #0f172a; }
+    .pill-btn.mono { font-family: var(--mono); }
+
+    .tabs { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; white-space: nowrap; }
+    .tab-btn {
+      padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      font-family: var(--font); transition: all 130ms ease; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--foreground); border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+    /* Stats Strip */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 12px;
+    }
+    .stat-val { font-family: var(--mono); font-weight: 700; font-size: 14px; margin-top: 2px; }
+    .stat-sub { font-family: var(--mono); font-size: 11px; color: var(--muted-foreground); margin-top: 2px; }
+
+    /* Cards & Boxes */
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+    .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 11px; overflow-x: auto;
+    }
+    .code-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 12px; font-family: var(--mono); font-size: 12px;
+      line-height: 1.55; overflow-x: auto;
+    }
+
+    /* Layouts */
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; align-items: start; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; align-items: start; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 10px; align-items: start; }
+    .split-tile { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
+    @media (min-width: 900px) { .split-tile { grid-template-columns: 1.12fr 0.98fr; } }
+    .stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+    .mat-label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 600; margin-bottom: 6px; gap: 8px; flex-wrap: wrap;
+    }
+
+    /* Badges & Callouts */
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 5px;
+      font-size: 11px; font-family: var(--mono); font-weight: 600; border: 1px solid var(--border);
+    }
+    .accent-tint { background: rgba(99, 102, 241, 0.28); border-color: var(--primary); color: var(--foreground); }
+    .c1-tint { background: rgba(56, 189, 248, 0.2); border-color: var(--chart-1); color: var(--foreground); }
+    .c2-tint { background: rgba(167, 139, 250, 0.22); border-color: var(--chart-2); color: var(--foreground); }
+    .ok-tint { background: rgba(52, 211, 153, 0.2); border-color: var(--success); color: var(--success); }
+    .warn-tint { background: rgba(251, 191, 36, 0.18); border-color: var(--warning); color: var(--warning); }
+    .err-tint { background: rgba(248, 113, 113, 0.2); border-color: var(--error); color: var(--error); }
+
+    .callout {
+      background: rgba(99, 102, 241, 0.11); border: 1px solid rgba(99, 102, 241, 0.35);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+    .callout-warn {
+      background: rgba(251, 191, 36, 0.09); border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+    .callout-err {
+      background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.42);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th { color: var(--muted-foreground); font-weight: 600; background: rgba(15, 23, 42, 0.45); }
+    th:first-child, td:first-child { text-align: left; }
+    tr:last-child td { border-bottom: none; }
+    tr.row-active { background: rgba(99, 102, 241, 0.24); font-weight: 700; }
+    tr.row-cliff { background: rgba(248, 113, 113, 0.14); color: var(--error); }
+    tr.row-click { cursor: pointer; }
+    tr.row-click:hover { background: rgba(99, 102, 241, 0.12); }
+
+    /* Bar meters & Register Wall */
+    .bar-track { position: relative; height: 16px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); overflow: hidden; }
+    .bar-seg { height: 100%; float: left; transition: width 180ms ease; }
+    .wall-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--error); z-index: 3; }
+
+    .quad-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 9px; }
+    .quad-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px;
+    }
+    .warp-slots { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+    .warp-slot {
+      height: 18px; border-radius: 3px; border: 1px solid var(--border);
+      background: var(--card); font-family: var(--mono); font-size: 9px;
+      display: flex; align-items: center; justify-content: center; color: var(--muted-foreground);
+    }
+    .warp-slot.filled { background: rgba(52, 211, 153, 0.26); border-color: var(--success); color: var(--foreground); font-weight: 700; }
+    .warp-slot.low { background: rgba(251, 191, 36, 0.24); border-color: var(--warning); color: var(--foreground); font-weight: 700; }
+    .warp-slot.starved { background: rgba(248, 113, 113, 0.25); border-color: var(--error); color: var(--foreground); font-weight: 700; }
+
+    .kw { color: #c084fc; }
+    .ty { color: #38bdf8; }
+    .cm { color: #64748b; }
+    .nu { color: #fbbf24; }
+    .hl { color: #34d399; font-weight: 700; }
+    ul.tight { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header & Global Knob Bar -->
+    <header class="header">
+      <div>
+        <h1>Problem 9 (<span class="mono">patch</span>): The Thread's Patch &amp; the Register Wall</h1>
+        <p>Kernels 5 &amp; 6 (<span class="mono">k5_2d.cu</span>, <span class="mono">k6_vec.cu</span>) &bull; Fixed Tile <span class="mono">128&times;128, BK=8</span> (8 KB SMEM/blk) &bull; 7 Patches (<span class="mono">4&times;4</span> to <span class="mono">16&times;16</span>)</p>
+      </div>
+      <div class="controls-row">
+        <div class="ctrl-box">
+          <span class="muted">Kernel:</span>
+          <button data-fam="k5" class="pill-btn fam-btn mono">k5 (4B scalar)</button>
+          <button data-fam="k6" class="pill-btn fam-btn mono active">k6 (16B float4)</button>
+        </div>
+        <div class="ctrl-box">
+          <span class="muted">Patch:</span>
+          <button data-patch="4x4" class="pill-btn patch-btn mono">4&times;4</button>
+          <button data-patch="4x8" class="pill-btn patch-btn mono">4&times;8</button>
+          <button data-patch="8x4" class="pill-btn patch-btn mono">8&times;4</button>
+          <button data-patch="8x8" class="pill-btn patch-btn mono active">8&times;8</button>
+          <button data-patch="8x16" class="pill-btn patch-btn mono">8&times;16</button>
+          <button data-patch="16x8" class="pill-btn patch-btn mono">16&times;8</button>
+          <button data-patch="16x16" class="pill-btn patch-btn mono cliff">16&times;16</button>
+        </div>
+        <div class="ctrl-box">
+          <span class="muted">Shape M:</span>
+          <button data-m="128" class="pill-btn m-btn mono">128</button>
+          <button data-m="1024" class="pill-btn m-btn mono active">1,024</button>
+          <button data-m="8192" class="pill-btn m-btn mono">8,192</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Permanent Hardware Reference Banner -->
+    <section class="callout stack" style="gap:7px;">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <strong>Two Distinct H100 Register Ceilings (Table 1) &mdash; Per-Thread Wall vs Per-SM Pool:</strong>
+        <span class="badge accent-tint">blk/SM = min( 32, &lfloor;2,048 / NT&rfloor;, &lfloor;228 KB / 8 KB&rfloor;, &lfloor;65,536 / (NT &times; regs)&rfloor; )</span>
+      </div>
+      <div class="grid-4" style="gap:8px; font-size:11.5px;">
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--error)">Per-Thread Wall:</strong> Max <span class="mono">255</span> regs/thread &rarr; past 255, compiler <strong>spills to local memory</strong>!</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--chart-1)">Per-SM Reg Pool:</strong> <span class="mono">65,536</span> regs/SM &rarr; limits <span class="mono">blk/SM</span> (warps/quadrant).</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--chart-2)">Constant SMEM (8 KB/blk):</strong> <span class="mono">As[128&times;8]</span> (4 KB) + <span class="mono">Bs[8&times;128]</span> (4 KB) = <span class="mono">2,048 floats &times; 4B = 8,192 B</span>; independent of <span class="mono">TM, TN</span>.</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--warning)">Grid Supply:</strong> <span class="mono">M=128</span> has only <span class="mono">96</span> blocks for <span class="mono">132</span> SMs (<span class="mono">36</span> SMs idle).</div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button data-tab="mech" class="tab-btn active">1. Core Mechanism (2D Patch &amp; Outer Product)</button>
+      <button data-tab="table" class="tab-btn">2. Hand Table &amp; Cliff Prediction (9a)</button>
+      <button data-tab="wall" class="tab-btn">3. Register Wall (255) &amp; SM Occupancy (9a &amp; 9b)</button>
+      <button data-tab="k5k6" class="tab-btn">4. Kernel 5 vs Kernel 6: 16-Byte Moves (9b)</button>
+      <button data-tab="plan" class="tab-btn">5. Solve Order (9a &rarr; 9b)</button>
+    </nav>
+
+    <!-- Live Summary Strip -->
+    <section class="stats">
+      <div class="stat-card">
+        <div class="muted">Threads &amp; Warps / Block (<span class="mono">NT</span>)</div>
+        <div id="st-nt" class="stat-val">256 threads (8 warps)</div>
+        <div id="st-nt-sub" class="stat-sub">(128/8) &times; (128/8) = 16&times;16 patches</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">SMEM Reads / Multiply-Add</div>
+        <div id="st-reads" class="stat-val">0.250 reads/FMA</div>
+        <div id="st-reads-sub" class="stat-sub">(8 + 8) / 64 = 1/4 &bull; k6: 4 LDS.128</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Numbers / Thread in Regs</div>
+        <div id="st-tregs" class="stat-val">80 floats (vs 255 wall)</div>
+        <div id="st-tregs-sub" class="stat-sub">acc[64] + regA[8] + regB[8]</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Whole-Block Regs (Ideal)</div>
+        <div id="st-bregs" class="stat-val">20,480 regs (31.3% SM)</div>
+        <div id="st-bregs-sub" class="stat-sub">256 &times; 80 &bull; Pool: 65,536 regs/SM</div>
+      </div>
+    </section>
+
+    <!-- Cliff Alert Banner (visible at 16x16) -->
+    <div id="cliff-banner" class="callout-err hidden">
+      <strong>HARD REGISTER CLIFF (<span class="mono">16&times;16</span>):</strong>
+      One thread needs <span class="mono">16&times;16 + 16 + 16 = 288</span> floats <strong>before</strong> loop/address registers&mdash;exceeding H100's <strong>255 regs/thread hardware ceiling</strong>! Even though the whole block (<span class="mono">64 &times; 288 = 18,432</span>) fits inside <span class="mono">65,536</span>, every thread MUST spill registers to slow local memory (<span class="mono">spill &gt; 0</span>).
+    </div>
+
+    <!-- ================= TAB 1: CORE MECHANISM ================= -->
+    <section id="panel-mech" class="tab-panel card">
+      <div class="card-head">
+        <div>
+          <h2>1. What Problem 9 Tests: Growing the 2D Patch (<span class="mono">TM &times; TN</span>) Inside a Fixed <span class="mono">128&times;128</span> Tile</h2>
+          <p>Each thread builds a <span class="mono">TM&times;TN</span> rectangle by outer products: read <span class="mono">TM</span> from <span class="mono">As</span> + <span class="mono">TN</span> from <span class="mono">Bs</span> &rarr; do <span class="mono">TM&times;TN</span> FMAs purely in registers.</p>
+        </div>
+        <span id="mech-cfg-badge" class="badge accent-tint">k6_128x128_bk8_8x8</span>
+      </div>
+
+      <div class="split-tile">
+        <!-- SVG 2D Outer Product Diagram -->
+        <div class="box">
+          <div class="mat-label">
+            <span>One Thread's Outer Product at Step <span class="mono">k</span> (Inside <span class="mono">128&times;128</span> Tile)</span>
+            <span id="mech-patch-lbl" class="badge c1-tint">8&times;8 patch = 64 FMAs</span>
+          </div>
+          <svg id="mech-svg" viewBox="0 0 560 285" style="width:100%; min-width:450px; height:auto;"></svg>
+        </div>
+
+        <!-- Exact Equations & Plain-English Trade-off -->
+        <div class="stack">
+          <div class="code-box">
+            <div class="muted bold" style="margin-bottom:4px;">Exact Coupled Quantities (<span class="mono">BM=128, BN=128, BK=8</span>):</div>
+            <div>1. <span class="hl">NT</span> = <span class="mono">(128/TM) &times; (128/TN) = 16,384 / (TM&middot;TN)</span></div>
+            <div>2. <span class="nu">SMEM reads/FMA</span> = <span class="mono">(TM + TN) / (TM&middot;TN) = 1/TM + 1/TN</span></div>
+            <div>3. <span class="ty">Regs/thread (min)</span> = <span class="mono">TM&middot;TN + TM + TN</span> <span class="muted">(acc + regA + regB)</span></div>
+            <div>4. <span class="kw">Block regs (min)</span> = <span class="mono">NT &times; (TM&middot;TN + TM + TN)</span></div>
+            <div class="muted" style="padding-left:18px;">= <span class="mono">16,384 &times; (1 + 1/TM + 1/TN)</span> &larr; <em>actually shrinks as patch grows!</em></div>
+          </div>
+
+          <div class="callout">
+            <strong>Core Trade-off (Plain English):</strong>
+            Bigger 2D patch (<span id="pl-patch" class="mono">8&times;8</span>) means each worker fetches <span id="pl-fetch" class="mono">16</span> numbers to do <span id="pl-fma" class="mono">64</span> math steps&mdash;far less shared-memory traffic. <strong>But</strong> each worker's private running totals grow as <strong>area (<span class="mono">TM&times;TN</span>)</strong>, smashing into the <strong>255-slot per-worker wall</strong> at <span class="mono">16&times;16</span>!
+          </div>
+        </div>
+      </div>
+
+      <!-- Plain-English 3-Card Breakdown -->
+      <div class="grid-3">
+        <div class="box">
+          <div class="bold" style="color:var(--success); font-size:12px; margin-bottom:5px;">Why Bigger Patch Speeds Up (4&times;4 &rarr; 8&times;8)</div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">2D reuse cuts SMEM reads:</strong> Perimeter (<span class="mono">TM+TN</span>) grows linearly while math (<span class="mono">TM&times;TN</span>) grows as area (<span class="mono">0.50 &rarr; 0.375 &rarr; 0.25</span> reads/FMA).</li>
+            <li><strong style="color:var(--foreground)">Loads &amp; math overlap better:</strong> More independent running totals per worker keep the math pipelines fed.</li>
+          </ul>
+        </div>
+
+        <div class="box">
+          <div class="bold" style="color:var(--warning); font-size:12px; margin-bottom:5px;">Where the Curve Turns (8&times;16 / 16&times;8)</div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">Per-worker fast memory explodes:</strong> <span class="mono">128</span> totals + <span class="mono">24</span> inputs = <span class="mono">152</span> slots (+ compiler temps &rarr; ~180–220 regs).</li>
+            <li><strong style="color:var(--foreground)">Fewer worker groups:</strong> <span class="mono">NT</span> drops to <span class="mono">128</span> (<span class="mono">4</span> warps/blk) and high regs cap <span class="mono">blk/SM</span> (fewer warps/quadrant to hide waits).</li>
+          </ul>
+        </div>
+
+        <div class="box">
+          <div class="bold" style="color:var(--error); font-size:12px; margin-bottom:5px;">Where It Falls Off a Cliff (16&times;16)</div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">Breaks the 255-register hardware wall:</strong> <span class="mono">256 + 16 + 16 = 288 &gt; 255</span> slots/worker.</li>
+            <li><strong style="color:var(--foreground)">Guaranteed spilling (<span class="mono">spill &gt; 0</span>):</strong> Extra running totals overflow into slow main/local memory every single <span class="mono">k</span>-step.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Q&A: Why acc[64] + regA[8] + regB[8] = 80 vs 255 Wall? -->
+      <div class="callout stack" style="gap:5px;">
+        <div><strong>Q: Why does a thread need <span class="mono">acc[64] + regA[8] + regB[8] = 80</span> floats in registers (at <span class="mono">8&times;8</span>), and why compare against <span class="mono">255</span>?</strong></div>
+        <ul class="tight">
+          <li><strong><span class="mono">float acc[TM][TN]</span> (<span class="mono">64</span> floats at <span class="mono">8&times;8</span>):</strong> Running sums for this thread's output cells (stay live for the entire <span class="mono">K</span> loop).</li>
+          <li><strong><span class="mono">float regA[TM]</span> (<span class="mono">8</span> floats) &amp; <span class="mono">float regB[TN]</span> (<span class="mono">8</span> floats):</strong> One <span class="mono">k</span>-step's slices loaded from <span class="mono">As</span> and <span class="mono">Bs</span>, reused across the outer product (<span class="mono">1</span> 32-bit float = <span class="mono">1</span> 32-bit register).</li>
+          <li><strong>Why <span class="mono">vs 255</span>:</strong> H100 gives each thread <strong>at most <span class="mono">255</span> registers</strong>. At <span class="mono">8&times;8</span>, <span class="mono">80</span> floats + ~20–40 compiler registers fits cleanly (0 spill); at <span class="mono">16&times;16</span>, <span class="mono">256 + 16 + 16 = 288 &gt; 255</span> forces spilling to slow local memory.</li>
+        </ul>
+      </div>
+
+      <!-- Plain-English Mental Model: Thread vs Warp vs SM & Locker Room Analogy -->
+      <div class="grid-2">
+        <div class="box stack" style="gap:6px;">
+          <div class="bold" style="color:var(--chart-1); font-size:12px;">Scale Check: &ldquo;Worker&rdquo; = 1 Thread (Not a Warp)</div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">1 thread (1 worker):</strong> max <span class="mono" style="color:var(--error);">255</span> registers.</li>
+            <li><strong style="color:var(--foreground)">1 warp (group of 32 workers):</strong> <span class="mono">32</span> threads together &rarr; uses <span class="mono">32 &times; (regs/thread)</span> registers (up to <span class="mono">32 &times; 255 = 8,160</span>).</li>
+            <li><strong style="color:var(--foreground)">1 SM (the room):</strong> <span class="mono" style="color:var(--chart-1);">65,536</span> registers total shared across all resident threads/blocks.</li>
+          </ul>
+        </div>
+
+        <div class="callout-warn stack" style="gap:6px;">
+          <div class="bold" style="color:var(--warning); font-size:12px;">Locker Room Analogy: Why <span class="mono">16&times;16</span> Hits a Cliff With Empty Room Space</div>
+          <ul class="tight">
+            <li><strong>Two rules:</strong> Room has <strong><span class="mono">65,536</span> lockers</strong> total; <strong>no single worker (thread)</strong> can hold more than <strong><span class="mono">255</span> lockers</strong>.</li>
+            <li><strong><span class="mono">8&times;8</span>:</strong> <span class="mono">256</span> workers &times; <span class="mono">80</span> = <span class="mono">20,480</span> (<span class="mono">31.3%</span> of room). Passes both rules &rarr; fast.</li>
+            <li><strong><span class="mono">16&times;16</span>:</strong> <span class="mono">64</span> workers &times; <span class="mono">288</span> = <span class="mono">18,432</span> (<span class="mono">28.1%</span> of room&mdash;&gt;70% sits empty!), <strong>but breaks <span class="mono">288 &gt; 255</span></strong> &rarr; extra items spill to slow local memory every step.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: HAND TABLE & CLIFF PREDICTION ================= -->
+    <section id="panel-table" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>2. Analytic Table for All 7 Patches &amp; Predicted Curve (9a)</h2>
+          <p>Click any row to inspect that patch. Notice: <strong>whole-block registers stay ~18K–25K</strong> while <strong>per-thread registers hit the 255 wall</strong>.</p>
+        </div>
+        <span class="badge accent-tint">Fixed: BM=128, BN=128, BK=8 (16,384 outputs/blk)</span>
+      </div>
+
+      <div class="grid-2">
+        <!-- 7-Patch Table -->
+        <div class="box">
+          <table>
+            <thead>
+              <tr>
+                <th>Patch</th>
+                <th>Threads (NT)</th>
+                <th>Warps</th>
+                <th>SMEM rd/FMA</th>
+                <th>Regs/thr (min)</th>
+                <th>Block Regs</th>
+                <th>255 Wall?</th>
+              </tr>
+            </thead>
+            <tbody id="patch-tbody"></tbody>
+          </table>
+          <div class="muted" style="font-size:11.5px; margin-top:7px;">
+            <strong>Key insight for 9(a):</strong> At <span class="mono">16&times;16</span>, whole-block registers (<span class="mono">18,432</span>) are the <em>smallest</em> in the table&mdash;yet performance crashes because <strong>one thread</strong> cannot hold <span class="mono">288</span> floats inside <span class="mono">255</span> registers!
+          </div>
+        </div>
+
+        <!-- Schematic Speed Curve (% of cuBLAS, matching plot.py) -->
+        <div class="stack">
+          <div class="box">
+            <div class="mat-label">
+              <span>Expected Speed (% of cuBLAS, higher = better) vs Patch</span>
+              <span class="muted mono" style="font-size:11px;">Predict by hand first (9a)</span>
+            </div>
+            <svg id="curve-svg" viewBox="0 0 460 225" style="width:100%; min-width:340px; height:auto;"></svg>
+          </div>
+
+          <div class="callout-warn">
+            <strong>Notice <span class="mono">4&times;8</span> vs <span class="mono">8&times;4</span> and <span class="mono">8&times;16</span> vs <span class="mono">16&times;8</span>:</strong>
+            Analytically they have identical <span class="mono">NT</span>, identical <span class="mono">SMEM reads/FMA</span>, and identical register counts. Watch in <span class="mono">9(b)</span> whether their measured speeds match or differ (warp shape &amp; SMEM broadcast reuse!).
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: REGISTER WALL & OCCUPANCY ================= -->
+    <section id="panel-wall" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>3. Per-Thread Register Wall (255) vs SM Register Pool (65,536)</h2>
+          <p>Adjust estimated compiler overhead (addresses, pointers, loop vars, float4 temps) to see when each patch drops <span class="mono">blk/SM</span> or spills.</p>
+        </div>
+        <div class="controls-row">
+          <div class="ctrl-box">
+            <label for="ovh-slider" class="muted">Compiler overhead regs/thr:</label>
+            <input id="ovh-slider" type="range" min="0" max="64" value="28" />
+            <span id="ovh-val" class="mono bold" style="min-width:24px; text-align:right;">28</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Per-Thread 255-Register Bar -->
+      <div class="box stack">
+        <div class="mat-label" style="margin-bottom:2px;">
+          <span>Selected Patch (<span id="w-patch" class="mono">8&times;8</span>): Per-Thread Register Budget (Red Line = <strong>255 Hardware Wall</strong>)</span>
+          <span id="w-total-badge" class="badge ok-tint">108 / 255 regs (0 spill)</span>
+        </div>
+        <div class="bar-track" style="height:22px;">
+          <div id="seg-acc" class="bar-seg" style="background:#6366f1;" title="acc[TM][TN]"></div>
+          <div id="seg-ab" class="bar-seg" style="background:#38bdf8;" title="regA + regB"></div>
+          <div id="seg-ovh" class="bar-seg" style="background:#fbbf24;" title="Compiler overhead"></div>
+          <div class="wall-line" style="left:79.69%;" title="255-register hardware limit (out of 320 scale)"></div>
+        </div>
+        <div class="controls-row muted" style="font-size:11px; justify-content:space-between;">
+          <div class="controls-row">
+            <span><span class="badge accent-tint" style="padding:1px 5px;">&nbsp;</span> <span id="leg-acc">acc: 64</span></span>
+            <span><span class="badge c1-tint" style="padding:1px 5px;">&nbsp;</span> <span id="leg-ab">regA+regB: 16</span></span>
+            <span><span class="badge warn-tint" style="padding:1px 5px;">&nbsp;</span> <span id="leg-ovh">overhead: 28</span></span>
+          </div>
+          <span style="color:var(--error); font-weight:700;">Red wall = 255 regs/thr (bar max = 320)</span>
+        </div>
+      </div>
+
+      <!-- SM Limits & 4 Quadrants -->
+      <div class="grid-4">
+        <div class="box">
+          <div class="muted" style="font-size:11.5px;">Capped Regs/Thread</div>
+          <div id="w-eff-regs" class="stat-val">108 regs</div>
+          <div id="w-spill-note" class="stat-sub">No spill expected</div>
+        </div>
+        <div class="box">
+          <div class="muted" style="font-size:11.5px;">Block Regs (<span class="mono">NT &times; regs</span>)</div>
+          <div id="w-blk-regs" class="stat-val">27,648 regs</div>
+          <div class="stat-sub">of 65,536 / SM</div>
+        </div>
+        <div class="box">
+          <div class="muted" style="font-size:11.5px;">Active <span class="mono">blk/SM</span></div>
+          <div id="w-blksm" class="stat-val" style="color:var(--chart-1);">2 blk/SM</div>
+          <div id="w-lim-why" class="stat-sub">Limited by registers</div>
+        </div>
+        <div class="box">
+          <div class="muted" style="font-size:11.5px;">Warps / SM Quadrant</div>
+          <div id="w-quad" class="stat-val">4.0 warps/quad</div>
+          <div id="w-warpsm" class="stat-sub">16 warps / SM</div>
+        </div>
+      </div>
+
+      <div class="box stack">
+        <div class="mat-label" style="margin-bottom:0;">
+          <span>Resident Warps Across H100's 4 SM Quadrants (16 Slots / Quadrant)</span>
+          <span id="w-quad-badge" class="badge warn-tint">2 blk/SM &times; 8 w/blk = 16 warps/SM &rarr; 4.0 warps/quad</span>
+        </div>
+        <div id="w-quad-grid" class="quad-grid"></div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: KERNEL 5 VS KERNEL 6 ================= -->
+    <section id="panel-k5k6" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>4. Kernel 5 vs Kernel 6 at the Same Patch: What Do 16-Byte (<span class="mono">float4</span>) Moves Buy? (9b)</h2>
+          <p>Same <span class="mono">128&times;128</span> tile, same <span class="mono">NT</span>, same <span class="mono">TM&times;TN</span> math&mdash;only memory instructions &amp; <span class="mono">As</span> layout change.</p>
+        </div>
+        <span id="cmp-patch-badge" class="badge accent-tint">Patch: 8&times;8 (NT = 256)</span>
+      </div>
+
+      <div class="grid-2">
+        <!-- Instruction Count Comparison Table -->
+        <div class="box stack">
+          <div class="mat-label"><span>Instructions per Thread (Selected Patch: <span id="cmp-p-lbl" class="mono">8&times;8</span>)</span></div>
+          <table>
+            <thead>
+              <tr><th>Operation</th><th>Kernel 5 (4B scalar)</th><th>Kernel 6 (16B float4)</th><th>Reduction</th></tr>
+            </thead>
+            <tbody id="cmp-tbody"></tbody>
+          </table>
+          <div class="muted" style="font-size:11.5px;">
+            In <span class="mono">k6</span>, <span class="mono">As[BK][BM]</span> is stored <strong>transposed</strong> so a thread's <span class="mono">TM</span> vertical values sit contiguously in SMEM, enabling <span class="mono">LDS.128</span> (1 instruction per 4 floats).
+          </div>
+        </div>
+
+        <!-- What to Check Across Shapes & Possible Surprises -->
+        <div class="stack">
+          <div class="box">
+            <div class="mat-label"><span>Why the <span class="mono">k6</span> Gain Changes Across the 3 Shapes</span></div>
+            <table>
+              <thead>
+                <tr><th>Shape M</th><th>Grid Blks (128&times;128)</th><th>Blks / 132 SMs</th><th>Bottleneck Context</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>M = 128</td><td style="color:var(--error); font-weight:700;">96</td><td style="color:var(--error);">0.73 (36 SMs idle)</td><td>Under-occupied; HBM/tail limits speedup</td></tr>
+                <tr><td>M = 1,024</td><td>768</td><td>5.82</td><td>All SMs active; LDS.128 cuts issue overhead</td></tr>
+                <tr><td>M = 8,192</td><td>6,144</td><td>46.55</td><td>Full steady-state; LDS.128 shines most</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="callout-warn">
+            <strong>Watch for a Surprising Result in 9(b):</strong>
+            Check if <span class="mono">k6</span> uses <em>more registers</em> (or spills differently) than <span class="mono">k5</span> at <span class="mono">8&times;16</span>, <span class="mono">16&times;8</span>, or <span class="mono">16&times;16</span> (<span class="mono">float4</span> requires 4 aligned registers + transpose scatter), OR if <span class="mono">4&times;8</span> vs <span class="mono">8&times;4</span> / <span class="mono">8&times;16</span> vs <span class="mono">16&times;8</span> differ in speed despite identical math!
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: SOLVE ORDER ================= -->
+    <section id="panel-plan" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>5. Step-by-Step Plan to Solve Problem 9 (6 Points)</h2>
+          <p>Complete <strong>9(a) on paper before running Modal</strong>, then run <span class="mono">--knob patch</span> for 9(b).</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">9(a) &mdash; Hand Table &amp; Turn / Cliff Prediction</span>
+            <span class="badge warn-tint">2 pts &bull; &#9997; By hand first</span>
+          </div>
+          <ul class="tight muted">
+            <li>For all 7 patches (<span class="mono">4&times;4, 4&times;8, 8&times;4, 8&times;8, 8&times;16, 16&times;8, 16&times;16</span>) in <span class="mono">128&times;128, BK=8</span>, compute:
+              <span class="mono">NT</span>, <span class="mono">SMEM reads/FMA</span> (<span class="mono">1/TM + 1/TN</span>), <span class="mono">regs/thread</span> (<span class="mono">TM&middot;TN + TM + TN</span>), and <span class="mono">block regs</span> (<span class="mono">NT &times; regs/thread</span>).</li>
+            <li>Predict <strong>where the curve turns</strong> (peak before occupancy/register pressure bites) and <strong>where it falls off a cliff</strong> (<span class="mono">16&times;16</span>, <span class="mono">288 &gt; 255</span> regs/thread).</li>
+          </ul>
+        </div>
+
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">9(b) &mdash; Run Sweep &amp; Analyze</span>
+            <span class="badge c1-tint">4 pts &bull; Modal H100</span>
+          </div>
+          <ul class="tight muted">
+            <li>Run <span class="mono">modal run a2.py::sweep --knob patch</span> and <span class="mono">python plot.py</span> &rarr; <span class="mono">figures/sweep_patch.png</span>.</li>
+            <li>Explain best patch &amp; cliff using exact <span class="mono">regs</span> and <span class="mono">spill</span> bytes reported by harness.</li>
+            <li>Compare <span class="mono">k5</span> vs <span class="mono">k6</span> at the same patch: quantify what 16-byte moves bought at <span class="mono">M = 128, 1024, 8192</span>.</li>
+            <li>Identify and explain <strong>one result that surprised you</strong>.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const PATCHES = [
+      { id: "4x4",   tm: 4,  tn: 4  },
+      { id: "4x8",   tm: 4,  tn: 8  },
+      { id: "8x4",   tm: 8,  tn: 4  },
+      { id: "8x8",   tm: 8,  tn: 8  },
+      { id: "8x16",  tm: 8,  tn: 16 },
+      { id: "16x8",  tm: 16, tn: 8  },
+      { id: "16x16", tm: 16, tn: 16 }
+    ];
+    const BM = 128, BN = 128, BK = 8, SMEM_BYTES = 4 * BK * (BM + BN); // 8192 B = 8 KB
+
+    const state = {
+      fam: "k6",
+      patch: "8x8",
+      m: 1024,
+      ovh: 28,
+      tab: "mech"
+    };
+
+    function patchStats(id) {
+      const p = PATCHES.find(x => x.id === id);
+      const tm = p.tm, tn = p.tn;
+      const nt = (BM / tm) * (BN / tn);
+      const warps = nt / 32;
+      const fmas = tm * tn;
+      const smemReads = tm + tn;
+      const readsPerFma = smemReads / fmas;
+      const threadFloats = fmas + tm + tn;
+      const blockFloats = nt * threadFloats;
+      return { id, tm, tn, nt, warps, fmas, smemReads, readsPerFma, threadFloats, blockFloats, cliff: threadFloats > 255 };
+    }
+
+    function renderControls() {
+      document.querySelectorAll('.fam-btn').forEach(b => b.classList.toggle('active', b.dataset.fam === state.fam));
+      document.querySelectorAll('.patch-btn').forEach(b => b.classList.toggle('active', b.dataset.patch === state.patch));
+      document.querySelectorAll('.m-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.m) === state.m));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== `panel-${state.tab}`));
+    }
+
+    function renderStats() {
+      const s = patchStats(state.patch);
+      document.getElementById('st-nt').textContent = `${s.nt} threads (${s.warps} warps)`;
+      document.getElementById('st-nt-sub').textContent = `(128/${s.tm}) × (128/${s.tn}) = ${128/s.tm}×${128/s.tn} patches`;
+
+      const ldsInsts = state.fam === 'k6' ? `${(s.tm + s.tn) / 4} LDS.128` : `${s.tm + s.tn} LDS.32`;
+      document.getElementById('st-reads').textContent = `${s.readsPerFma.toFixed(4).replace(/0+$/, '').replace(/\.$/, '.0')} reads/FMA`;
+      document.getElementById('st-reads-sub').textContent = `(${s.tm}+${s.tn})/${s.fmas} • ${state.fam}: ${ldsInsts}`;
+
+      const tregsEl = document.getElementById('st-tregs');
+      tregsEl.textContent = `${s.threadFloats} floats ${s.cliff ? '(> 255 CLIFF!)' : '(vs 255 wall)'}`;
+      tregsEl.style.color = s.cliff ? 'var(--error)' : (s.threadFloats >= 152 ? 'var(--warning)' : 'var(--foreground)');
+      document.getElementById('st-tregs-sub').textContent = `acc[${s.fmas}] + regA[${s.tm}] + regB[${s.tn}]`;
+
+      const pctSm = (100 * s.blockFloats / 65536).toFixed(1);
+      document.getElementById('st-bregs').textContent = `${s.blockFloats.toLocaleString()} regs (${pctSm}% SM)`;
+      document.getElementById('st-bregs-sub').textContent = `${s.nt} × ${s.threadFloats} • Pool: 65,536 regs/SM`;
+
+      document.getElementById('cliff-banner').classList.toggle('hidden', !s.cliff);
+    }
+
+    function renderMech() {
+      const s = patchStats(state.patch);
+      document.getElementById('mech-cfg-badge').textContent = `${state.fam}_128x128_bk8_${s.id}`;
+      document.getElementById('mech-patch-lbl').textContent = `${s.id} patch = ${s.fmas} FMAs`;
+      document.getElementById('pl-patch').textContent = s.id;
+      document.getElementById('pl-fetch').textContent = s.smemReads;
+      document.getElementById('pl-fma').textContent = s.fmas;
+
+      // Draw outer-product diagram inside 128x128 tile
+      const tilePx = 160;
+      const asW = 34, bsH = 26;
+      const asX = 32, asY = 82;
+      const cX = 104, cY = 82;
+      const bsX = 104, bsY = 26;
+
+      const pH = Math.max(10, (s.tm / BM) * tilePx);
+      const pW = Math.max(10, (s.tn / BN) * tilePx);
+
+      let gridLines = '';
+      for (let r = 1; r < BM / s.tm; r++) {
+        const y = cY + (r * tilePx) / (BM / s.tm);
+        gridLines += `<line x1="${cX}" y1="${y}" x2="${cX + tilePx}" y2="${y}" stroke="#334155" stroke-width="0.6"/>`;
+      }
+      for (let col = 1; col < BN / s.tn; col++) {
+        const x = cX + (col * tilePx) / (BN / s.tn);
+        gridLines += `<line x1="${x}" y1="${cY}" x2="${x}" y2="${cY + tilePx}" stroke="#334155" stroke-width="0.6"/>`;
+      }
+
+      const patchColor = s.cliff ? '#f87171' : '#34d399';
+      const ldsText = state.fam === 'k6'
+        ? `${s.tm/4} + ${s.tn/4} = ${(s.tm+s.tn)/4} LDS.128`
+        : `${s.tm} + ${s.tn} = ${s.tm+s.tn} LDS.32`;
+
+      document.getElementById('mech-svg').innerHTML = `
+        <!-- Bs chunk -->
+        <rect x="${bsX}" y="${bsY}" width="${tilePx}" height="${bsH}" rx="3" fill="#1e293b" stroke="#334155"/>
+        <rect x="${bsX}" y="${bsY + 10}" width="${pW}" height="6" rx="1.5" fill="#fbbf24"/>
+        <text x="${bsX + tilePx/2}" y="${bsY - 6}" text-anchor="middle" fill="#94a3b8" font-size="11" font-family="monospace">Bs[8][128] &rarr; regB[${s.tn}] (${s.tn} floats)</text>
+
+        <!-- As chunk -->
+        <rect x="${asX}" y="${asY}" width="${asW}" height="${tilePx}" rx="3" fill="#1e293b" stroke="#334155"/>
+        <rect x="${asX + 14}" y="${asY}" width="6" height="${pH}" rx="1.5" fill="#38bdf8"/>
+        <text x="${asX + asW/2}" y="${asY - 6}" text-anchor="middle" fill="#94a3b8" font-size="10.5" font-family="monospace">${state.fam === 'k6' ? 'Asᵀ' : 'As'}</text>
+        <text x="${asX + asW/2}" y="${asY + tilePx + 15}" text-anchor="middle" fill="#38bdf8" font-size="10.5" font-family="monospace">regA[${s.tm}]</text>
+
+        <!-- C tile -->
+        <rect x="${cX}" y="${cY}" width="${tilePx}" height="${tilePx}" rx="3" fill="#1e293b" stroke="#475569" stroke-width="1.3"/>
+        ${gridLines}
+        <rect x="${cX}" y="${cY}" width="${pW}" height="${pH}" rx="2" fill="${patchColor}"/>
+        <text x="${cX + tilePx/2}" y="${cY + tilePx + 15}" text-anchor="middle" fill="#f1f5f9" font-size="11" font-family="monospace">Tile C (128×128) • ${s.nt} threads (${s.warps} warps)</text>
+
+        <!-- Right summary box -->
+        <rect x="292" y="34" width="252" height="222" rx="8" fill="#1e293b" stroke="${s.cliff ? '#f87171' : '#334155'}"/>
+        <text x="306" y="56" fill="#f1f5f9" font-size="12" font-weight="700">Thread t=0 @ 1 Step k (${s.id}):</text>
+        <text x="306" y="79" fill="#38bdf8" font-size="11.5" font-family="monospace">regA reads : ${s.tm} floats</text>
+        <text x="306" y="98" fill="#fbbf24" font-size="11.5" font-family="monospace">regB reads : ${s.tn} floats</text>
+        <text x="306" y="117" fill="#34d399" font-size="11.5" font-family="monospace">Outer FMAs : ${s.tm}×${s.tn} = ${s.fmas}</text>
+        <line x1="306" y1="128" x2="530" y2="128" stroke="#334155"/>
+        <text x="306" y="147" fill="#f1f5f9" font-size="11.5" font-family="monospace" font-weight="700">SMEM rd/FMA: ${s.readsPerFma.toFixed(4).replace(/0+$/,'').replace(/\.$/,'.0')}</text>
+        <text x="306" y="167" fill="#a78bfa" font-size="11.5" font-family="monospace">SMEM insts : ${ldsText}</text>
+        <text x="306" y="187" fill="${s.cliff ? '#f87171' : '#f1f5f9'}" font-size="11.5" font-family="monospace" font-weight="700">Min regs/t : ${s.threadFloats} ${s.cliff ? '> 255 WALL!' : '/ 255'}</text>
+        <text x="306" y="207" fill="#94a3b8" font-size="11" font-family="monospace">Block regs : ${s.blockFloats.toLocaleString()} (ideal)</text>
+        <text x="306" y="227" fill="#94a3b8" font-size="11" font-family="monospace">SMEM / blk : 8 KB (constant)</text>
+      `;
+    }
+
+    function renderTable() {
+      const tbody = document.getElementById('patch-tbody');
+      tbody.innerHTML = PATCHES.map(p => {
+        const s = patchStats(p.id);
+        const cls = ['row-click', s.id === state.patch ? 'row-active' : '', s.cliff ? 'row-cliff' : ''].filter(Boolean).join(' ');
+        const wallBadge = s.cliff
+          ? `<span style="color:var(--error); font-weight:700;">EXCEEDS (288&gt;255)</span>`
+          : (s.threadFloats >= 152
+              ? `<span style="color:var(--warning);">tight (~180–220)</span>`
+              : `<span style="color:var(--success);">fits</span>`);
+        return `<tr class="${cls}" data-rowp="${s.id}">
+          <td>${s.id}</td>
+          <td>${s.nt}</td>
+          <td>${s.warps}</td>
+          <td>${s.smemReads}/${s.fmas} = ${s.readsPerFma.toFixed(4).replace(/0+$/,'').replace(/\.$/,'.00')}</td>
+          <td>${s.threadFloats}</td>
+          <td>${s.blockFloats.toLocaleString()}</td>
+          <td>${wallBadge}</td>
+        </tr>`;
+      }).join('');
+
+      tbody.querySelectorAll('tr[data-rowp]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          state.patch = tr.dataset.rowp;
+          updateAll();
+        });
+      });
+
+      // Schematic predicted % of cuBLAS curve
+      const pts = [
+        { id: "4x4",   y: 42 },
+        { id: "4x8",   y: 56 },
+        { id: "8x4",   y: 55 },
+        { id: "8x8",   y: 74 },
+        { id: "8x16",  y: 66 },
+        { id: "16x8",  y: 65 },
+        { id: "16x16", y: 14 }
+      ];
+      const xFor = i => 54 + i * 62;
+      const yFor = pct => 182 - (pct / 90) * 145;
+
+      const poly = pts.map((p, i) => `${xFor(i)},${yFor(p.y)}`).join(' ');
+      const dots = pts.map((p, i) => {
+        const sel = p.id === state.patch;
+        const fill = p.id === "16x16" ? '#f87171' : (sel ? '#34d399' : '#6366f1');
+        return `<circle cx="${xFor(i)}" cy="${yFor(p.y)}" r="${sel ? 6.5 : 4.5}" fill="${fill}" stroke="#0f172a" stroke-width="1.5"/>`;
+      }).join('');
+      const labels = pts.map((p, i) =>
+        `<text x="${xFor(i)}" y="201" text-anchor="middle" fill="${p.id === '16x16' ? '#f87171' : '#94a3b8'}" font-size="11" font-family="monospace">${p.id}</text>`
+      ).join('');
+
+      document.getElementById('curve-svg').innerHTML = `
+        <line x1="38" y1="184" x2="442" y2="184" stroke="#334155"/>
+        <line x1="38" y1="24" x2="38" y2="184" stroke="#334155"/>
+        <text x="14" y="106" text-anchor="middle" fill="#94a3b8" font-size="11" transform="rotate(-90 14 106)">Expected Speed</text>
+        <text x="240" y="219" text-anchor="middle" fill="#94a3b8" font-size="11">Patch TM × TN</text>
+        ${labels}
+        <polyline points="${poly}" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+        ${dots}
+        <text x="78" y="64" fill="#34d399" font-size="11" font-weight="700">&uarr; Rising: 1/TM+1/TN falls</text>
+        <text x="242" y="42" fill="#fbbf24" font-size="11" font-weight="700">Turn (~8×8 / 8×16)</text>
+        <text x="394" y="104" text-anchor="middle" fill="#f87171" font-size="11" font-weight="700">CLIFF!</text>
+        <text x="394" y="118" text-anchor="middle" fill="#f87171" font-size="10">(288 &gt; 255)</text>
+      `;
+    }
+
+    function renderWall() {
+      const s = patchStats(state.patch);
+      document.getElementById('ovh-val').textContent = state.ovh;
+      document.getElementById('w-patch').textContent = s.id;
+
+      const rawRegs = s.threadFloats + state.ovh;
+      const spilled = Math.max(0, rawRegs - 255);
+      const effRegs = Math.min(255, rawRegs);
+
+      // Bar scaled to 320 regs max so 255 sits cleanly at 79.69%
+      const scale = 320;
+      document.getElementById('seg-acc').style.width = `${Math.min(100, (s.fmas / scale) * 100)}%`;
+      document.getElementById('seg-ab').style.width = `${Math.min(100, ((s.tm + s.tn) / scale) * 100)}%`;
+      document.getElementById('seg-ovh').style.width = `${Math.min(100 - Math.min(100, (s.threadFloats / scale) * 100), (state.ovh / scale) * 100)}%`;
+
+      document.getElementById('leg-acc').textContent = `acc: ${s.fmas}`;
+      document.getElementById('leg-ab').textContent = `regA+regB: ${s.tm + s.tn}`;
+      document.getElementById('leg-ovh').textContent = `overhead: ${state.ovh}`;
+
+      const badge = document.getElementById('w-total-badge');
+      if (spilled > 0) {
+        badge.className = 'badge err-tint';
+        badge.textContent = `${rawRegs} needed > 255 WALL (spills ~${spilled * 4}+ B/thr!)`;
+      } else if (rawRegs >= 180) {
+        badge.className = 'badge warn-tint';
+        badge.textContent = `${rawRegs} / 255 regs (high pressure)`;
+      } else {
+        badge.className = 'badge ok-tint';
+        badge.textContent = `${rawRegs} / 255 regs (0 spill)`;
+      }
+
+      const blkRegs = s.nt * effRegs;
+      const limThr = Math.floor(2048 / s.nt);
+      const limSmem = Math.floor((228 * 1024) / SMEM_BYTES); // 28
+      const limReg = Math.floor(65536 / blkRegs);
+      const blkSm = Math.max(1, Math.min(32, limThr, limSmem, limReg));
+
+      let limWhy = 'Registers';
+      if (blkSm === limThr && limThr <= limReg) limWhy = 'Threads (2,048/SM)';
+
+      document.getElementById('w-eff-regs').textContent = `${effRegs} regs`;
+      document.getElementById('w-eff-regs').style.color = spilled > 0 ? 'var(--error)' : 'var(--foreground)';
+      document.getElementById('w-spill-note').textContent = spilled > 0 ? `SPILLING (~${spilled} regs over 255!)` : 'Fits in 255 regs';
+      document.getElementById('w-blk-regs').textContent = `${blkRegs.toLocaleString()} regs`;
+      document.getElementById('w-blksm').textContent = `${blkSm} blk/SM`;
+      document.getElementById('w-lim-why').textContent = `Limited by ${limWhy}`;
+
+      const warpsSm = blkSm * s.warps;
+      const warpsQuad = warpsSm / 4;
+      document.getElementById('w-quad').textContent = `${warpsQuad.toFixed(1)} warps/quad`;
+      document.getElementById('w-warpsm').textContent = `${warpsSm} warps / SM`;
+
+      const qb = document.getElementById('w-quad-badge');
+      qb.textContent = `${blkSm} blk/SM × ${s.warps} w/blk = ${warpsSm} warps/SM → ${warpsQuad.toFixed(1)} warps/quad`;
+      qb.className = 'badge ' + (warpsQuad >= 8 ? 'ok-tint' : warpsQuad >= 4 ? 'warn-tint' : 'err-tint');
+
+      let html = '';
+      for (let q = 0; q < 4; q++) {
+        const qw = Math.floor(warpsSm / 4) + (q < (warpsSm % 4) ? 1 : 0);
+        const cls = qw >= 8 ? 'filled' : qw >= 4 ? 'low' : 'starved';
+        let slots = '';
+        for (let i = 0; i < 16; i++) {
+          slots += `<div class="warp-slot ${i < qw ? cls : ''}">${i < qw ? 'W' + i : '·'}</div>`;
+        }
+        html += `<div class="quad-box">
+          <div class="mat-label" style="margin:0;"><span>Quadrant ${q}</span><span class="mono" style="font-size:11px;">${qw}/16</span></div>
+          <div class="warp-slots">${slots}</div>
+        </div>`;
+      }
+      document.getElementById('w-quad-grid').innerHTML = html;
+    }
+
+    function renderK5K6() {
+      const s = patchStats(state.patch);
+      document.getElementById('cmp-patch-badge').textContent = `Patch: ${s.id} (NT = ${s.nt})`;
+      document.getElementById('cmp-p-lbl').textContent = s.id;
+
+      const gLoadsPerArrK5 = (BM * BK) / s.nt;       // floats loaded from global A (and same for B)
+      const gLoadsPerArrK6 = (BM * BK) / 4 / s.nt;   // float4 packets
+      const fmt = v => (v % 1 === 0 ? v : v.toFixed(2));
+
+      const rows = [
+        ['Global A + B loads / chunk', `${fmt(gLoadsPerArrK5 * 2)} LDG.32`, `${fmt(gLoadsPerArrK6 * 2)} LDG.128`, '4× fewer'],
+        ['SMEM reads / k-step (As+Bs)', `${s.tm + s.tn} LDS.32`, `${(s.tm + s.tn) / 4} LDS.128`, '4× fewer'],
+        ['SMEM reads / chunk (BK=8)', `${(s.tm + s.tn) * BK} LDS.32`, `${((s.tm + s.tn) / 4) * BK} LDS.128`, '4× fewer'],
+        ['Global C write-back', `${s.fmas} STG.32`, `${s.fmas / 4} STG.128`, '4× fewer'],
+        ['Outer-product FMAs / k', `${s.fmas} FFMA`, `${s.fmas} FFMA`, 'identical']
+      ];
+      document.getElementById('cmp-tbody').innerHTML = rows.map(r =>
+        `<tr><td>${r[0]}</td><td>${r[1]}</td><td style="color:var(--success); font-weight:700;">${r[2]}</td><td style="color:var(--chart-1);">${r[3]}</td></tr>`
+      ).join('');
+    }
+
+    function updateAll() {
+      renderControls();
+      renderStats();
+      renderMech();
+      renderTable();
+      renderWall();
+      renderK5K6();
+    }
+
+    document.querySelectorAll('.fam-btn').forEach(b => b.addEventListener('click', () => { state.fam = b.dataset.fam; updateAll(); }));
+    document.querySelectorAll('.patch-btn').forEach(b => b.addEventListener('click', () => { state.patch = b.dataset.patch; updateAll(); }));
+    document.querySelectorAll('.m-btn').forEach(b => b.addEventListener('click', () => { state.m = Number(b.dataset.m); updateAll(); }));
+    document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => { state.tab = b.dataset.tab; renderControls(); }));
+    document.getElementById('ovh-slider').addEventListener('input', e => { state.ovh = Number(e.target.value); renderWall(); });
+
+    updateAll();
+  </script>
+</body>
+</html>

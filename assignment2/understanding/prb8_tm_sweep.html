@@ -1,0 +1,1028 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Problem 8 (tm) — 1D Thread Tiling Sweep Visualizer</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --card-border: #2c3b52;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --chart-3: #34d399;
+      --chart-4: #fbbf24;
+      --chart-5: #fb7185;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 16px 40px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 13.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted-foreground); }
+    .bold { font-weight: 700; }
+    .container { max-width: 1140px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .hidden { display: none !important; }
+
+    /* Header */
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .header h1 { margin: 0 0 2px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+    .ctrl-box {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 5px 8px;
+    }
+    input[type="range"] { accent-color: var(--primary); width: 96px; cursor: pointer; }
+
+    /* Buttons & Tabs */
+    .pill-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--content); color: var(--foreground);
+      font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 130ms ease; white-space: nowrap;
+    }
+    .pill-btn:hover { border-color: var(--primary); }
+    .pill-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .pill-btn.rejected { border-color: rgba(248, 113, 113, 0.45); color: var(--error); opacity: 0.85; }
+    .pill-btn.rejected.active { background: var(--error); border-color: var(--error); color: #0f172a; opacity: 1; }
+    .pill-btn.mono { font-family: var(--mono); }
+
+    .tabs { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; white-space: nowrap; }
+    .tab-btn {
+      padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      font-family: var(--font); transition: all 130ms ease; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--foreground); border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+    /* Stats Strip */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 12px;
+    }
+    .stat-val { font-family: var(--mono); font-weight: 700; font-size: 14px; margin-top: 2px; }
+    .stat-sub { font-family: var(--mono); font-size: 11px; color: var(--muted-foreground); margin-top: 2px; }
+
+    /* Cards & Boxes */
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+    .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 11px; overflow-x: auto;
+    }
+    .code-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 12px; font-family: var(--mono); font-size: 12px;
+      line-height: 1.55; overflow-x: auto;
+    }
+
+    /* Layouts */
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; align-items: start; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; align-items: start; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; align-items: start; }
+    .split-tile { display: grid; grid-template-columns: 1fr; gap: 12px; align-items: start; }
+    @media (min-width: 900px) { .split-tile { grid-template-columns: 1.15fr 0.95fr; } }
+    .stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+    .mat-label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 600; margin-bottom: 6px; gap: 8px; flex-wrap: wrap;
+    }
+
+    /* Badges & Tints */
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 5px;
+      font-size: 11px; font-family: var(--mono); font-weight: 600; border: 1px solid var(--border);
+    }
+    .accent-tint { background: rgba(99, 102, 241, 0.28); border-color: var(--primary); color: var(--foreground); }
+    .c1-tint { background: rgba(56, 189, 248, 0.2); border-color: var(--chart-1); color: var(--foreground); }
+    .c2-tint { background: rgba(167, 139, 250, 0.22); border-color: var(--chart-2); color: var(--foreground); }
+    .ok-tint { background: rgba(52, 211, 153, 0.2); border-color: var(--success); color: var(--success); }
+    .warn-tint { background: rgba(251, 191, 36, 0.18); border-color: var(--warning); color: var(--warning); }
+    .err-tint { background: rgba(248, 113, 113, 0.2); border-color: var(--error); color: var(--error); }
+
+    .callout {
+      background: rgba(99, 102, 241, 0.11); border: 1px solid rgba(99, 102, 241, 0.35);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+    .callout-warn {
+      background: rgba(251, 191, 36, 0.09); border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+    .callout-err {
+      background: rgba(248, 113, 113, 0.1); border: 1px solid rgba(248, 113, 113, 0.38);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th { color: var(--muted-foreground); font-weight: 600; background: rgba(15, 23, 42, 0.45); }
+    th:first-child, td:first-child { text-align: left; }
+    tr:last-child td { border-bottom: none; }
+    tr.row-active { background: rgba(99, 102, 241, 0.24); font-weight: 700; }
+    tr.row-rej { opacity: 0.55; color: var(--error); }
+    tr.row-click { cursor: pointer; }
+    tr.row-click:hover { background: rgba(99, 102, 241, 0.12); }
+
+    /* Quadrant Warp Slots */
+    .quad-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .quad-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 8px; padding: 9px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .warp-slots { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+    .warp-slot {
+      height: 20px; border-radius: 3px; border: 1px solid var(--border);
+      background: var(--card); font-family: var(--mono); font-size: 9.5px;
+      display: flex; align-items: center; justify-content: center; color: var(--muted-foreground);
+    }
+    .warp-slot.filled { background: rgba(52, 211, 153, 0.26); border-color: var(--success); color: var(--foreground); font-weight: 700; }
+    .warp-slot.low { background: rgba(251, 191, 36, 0.24); border-color: var(--warning); color: var(--foreground); font-weight: 700; }
+    .warp-slot.starved { background: rgba(248, 113, 113, 0.25); border-color: var(--error); color: var(--foreground); font-weight: 700; }
+
+    /* Bar meter */
+    .bar-track { height: 9px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); overflow: hidden; }
+    .bar-fill { height: 100%; border-radius: 999px; transition: width 180ms ease; }
+
+    .kw { color: #c084fc; }
+    .ty { color: #38bdf8; }
+    .cm { color: #64748b; }
+    .nu { color: #fbbf24; }
+    .hl { color: #34d399; font-weight: 700; }
+    ul.tight { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header & Global Knob Bar -->
+    <header class="header">
+      <div>
+        <h1>Problem 8 (<span class="mono">tm</span>): How Many Elements Should a Thread Own?</h1>
+        <p>Kernel 4 (<span class="mono">k4_1d.cu</span>) &bull; Sweep <span class="mono">TM &isin; {1, 2, 4, 8, 16, 32, 64}</span> &bull; <span class="mono">K=4,096, N=12,288</span></p>
+      </div>
+      <div class="controls-row">
+        <div class="ctrl-box">
+          <span class="muted">Tile:</span>
+          <button data-tile="32" class="pill-btn tile-btn mono active">32&times;32 (BK=32)</button>
+          <button data-tile="64" class="pill-btn tile-btn mono">64&times;64 (BK=8)</button>
+        </div>
+        <div class="ctrl-box" id="tm-buttons">
+          <span class="muted">TM:</span>
+          <button data-tm="1" class="pill-btn tm-btn mono">1</button>
+          <button data-tm="2" class="pill-btn tm-btn mono">2</button>
+          <button data-tm="4" class="pill-btn tm-btn mono">4</button>
+          <button data-tm="8" class="pill-btn tm-btn mono active">8</button>
+          <button data-tm="16" class="pill-btn tm-btn mono">16</button>
+          <button data-tm="32" class="pill-btn tm-btn mono">32</button>
+          <button data-tm="64" class="pill-btn tm-btn mono">64</button>
+        </div>
+        <div class="ctrl-box">
+          <span class="muted">Shape M:</span>
+          <button data-m="128" class="pill-btn m-btn mono">128</button>
+          <button data-m="1024" class="pill-btn m-btn mono active">1,024</button>
+          <button data-m="8192" class="pill-btn m-btn mono">8,192</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Top Hardware Reference Banner: What Decides # Blocks per SM (blk/SM)? -->
+    <section class="callout stack" style="gap:7px;">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <strong>What Decides <span class="mono"># blocks</span> per SM (<span class="mono">blk/SM</span>)? &mdash; H100 Fits the Smallest of 4 Hardware Limits (Table 1):</strong>
+        <span class="badge accent-tint">blk/SM = min( 32, &lfloor;2,048 / NT&rfloor;, &lfloor;228 KB / SMEM<sub>blk</sub>&rfloor;, &lfloor;65,536 / (NT &times; regs)&rfloor; )</span>
+      </div>
+      <div class="grid-4" style="gap:8px; font-size:11.5px;">
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--chart-1)">1. Max blocks/SM:</strong> <span class="mono">32</span> blocks</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--chart-1)">2. Max threads/SM:</strong> <span class="mono">2,048</span> (<span class="mono">64</span> warps) &divide; <span class="mono">NT</span></div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--chart-1)">3. Max SMEM/SM:</strong> <span class="mono">228 KB</span> &divide; <span class="mono">SMEM/blk</span></div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--chart-1)">4. Max registers/SM:</strong> <span class="mono">65,536</span> &divide; (<span class="mono">NT &times; regs/thr</span>)</div>
+      </div>
+      <div class="muted" style="font-size:11.5px;">
+        <em>Runtime note:</em> If the grid launches fewer total blocks than <span class="mono">132 &times; blk/SM</span> (e.g. at <span class="mono">M = 128</span>), total grid blocks also cap how many blocks each SM actually gets.
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button data-tab="mech" class="tab-btn active">1. Core Mechanism (What Changes with TM)</button>
+      <button data-tab="curve" class="tab-btn">2. Table &amp; U-Curve Forces (8a &amp; 8c)</button>
+      <button data-tab="sm" class="tab-btn">3. SM Occupancy &amp; 4 Quadrants (8c)</button>
+      <button data-tab="reg64" class="tab-btn">4. 64&times;64 Register Cliff at TM=64 (8d)</button>
+      <button data-tab="plan" class="tab-btn">5. Solve Order (8a &rarr; 8d)</button>
+    </nav>
+
+    <!-- Live Summary Strip -->
+    <section class="stats">
+      <div class="stat-card">
+        <div class="muted">Block Threads &amp; Warps (<span class="mono">NT</span>)</div>
+        <div id="st-nt" class="stat-val">128 threads (4 warps)</div>
+        <div id="st-nt-sub" class="stat-sub">NT = 32&times;32 / 8</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">SMEM Reads / Multiply-Add</div>
+        <div id="st-reads" class="stat-val">1.125 reads/FMA</div>
+        <div id="st-reads-sub" class="stat-sub">(8 As + 1 Bs) / 8 FMAs = 9/8</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Thread Registers (<span class="mono">acc[TM]</span>)</div>
+        <div id="st-regs" class="stat-val">8 sums in registers</div>
+        <div id="st-regs-sub" class="stat-sub">+ b_val + loop/addr temps</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Grid Blocks @ <span id="st-m-lbl" class="mono">M=1,024</span></div>
+        <div id="st-grid" class="stat-val">12,288 blocks</div>
+        <div id="st-grid-sub" class="stat-sub">384&times;32 &bull; 93.1 blks / SM</div>
+      </div>
+    </section>
+
+    <!-- Rejection Banner (shown only when invalid TM selected) -->
+    <div id="rej-banner" class="callout-err hidden"></div>
+
+    <!-- ================= TAB 1: CORE MECHANISM ================= -->
+    <section id="panel-mech" class="tab-panel card">
+      <div class="card-head">
+        <div>
+          <h2>1. What Problem 8 Tests: 1D Column Ownership vs Thread Count</h2>
+          <p>Tile <span class="mono">BM&times;BN</span> is fixed. Increasing <span class="mono">TM</span> gives each thread a taller vertical strip of 1 column, cutting <span class="mono">NT</span> proportionally.</p>
+        </div>
+        <span id="mech-cfg-badge" class="badge accent-tint">k4_32x32_bk32_tm8</span>
+      </div>
+
+      <div class="split-tile">
+        <!-- SVG Tile Ownership & 1 k-step Diagram -->
+        <div class="box">
+          <div class="mat-label">
+            <span>Inside One Block Tile at Step <span class="mono">k</span> (Thread <span class="mono">t = 0</span> highlighted)</span>
+            <span id="mech-strip-lbl" class="badge c1-tint">1 col &times; 8 rows</span>
+          </div>
+          <svg id="mech-svg" viewBox="0 0 560 300" style="width:100%; min-width:460px; height:auto;"></svg>
+        </div>
+
+        <!-- Exact Equations & Code Coupling -->
+        <div class="stack">
+          <div class="code-box">
+            <div class="muted bold" style="margin-bottom:4px;">Exact Coupled Quantities (Fixed <span class="mono">BM, BN, BK</span>):</div>
+            <div>1. <span class="hl">NT</span> = <span class="mono">(BM &times; BN) / TM</span> &nbsp;&rarr;&nbsp; <span class="mono">Warps/blk = NT / 32</span></div>
+            <div>2. <span class="ty">Sums/thread</span> = <span class="mono">TM</span> (<span class="mono">float acc[TM]</span>)</div>
+            <div>3. <span class="nu">SMEM reads/FMA</span> = <span class="mono">(TM + 1) / TM = 1 + 1/TM</span></div>
+            <div>4. <span class="kw">Copy rounds/chunk</span> = <span class="mono">(BM &times; BK) / NT</span> per array</div>
+            <div>5. <span class="muted">SMEM/block</span> = <span class="mono">4 &times; BK &times; (BM + BN)</span> <span class="muted">(constant vs TM)</span></div>
+          </div>
+
+          <div class="code-box"><pre style="margin:0;"><span class="cm">// k4_1d.cu inner loop: 1 Bs read reused across TM As reads</span>
+<span class="ty">float</span> acc[TM] = {<span class="nu">0.0f</span>};
+<span class="kw">#pragma unroll</span>
+<span class="kw">for</span> (<span class="ty">int</span> k = <span class="nu">0</span>; k &lt; BK; ++k) {
+    <span class="kw">const</span> <span class="ty">float</span> b_val = Bs[k][col];            <span class="cm">// 1 SMEM read</span>
+    <span class="kw">#pragma unroll</span>
+    <span class="kw">for</span> (<span class="ty">int</span> m = <span class="nu">0</span>; m &lt; TM; ++m)
+        acc[m] += As[row_base + m][k] * b_val; <span class="cm">// TM reads, TM FMAs</span>
+}</pre></div>
+
+          <div class="callout">
+            <strong>Core Trade-off (Plain English):</strong>
+            Fixed tile (<span id="plain-cells" class="mono">1,024</span> cells), each thread = 1 worker owning <span id="plain-tm" class="mono">8</span> cells.
+            <strong>More cells/worker &rarr; fewer fetches &amp; no self-waiting, but fewer backup workers &amp; bigger private scratchpads.</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Plain-English Upside / Downside + Copy Rounds & SMEM Meaning -->
+      <div class="grid-3">
+        <div class="box">
+          <div class="bold" style="color:var(--success); font-size:12px; margin-bottom:5px;">Why Bigger TM Speeds Up (Upside)</div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">Fetch B once, reuse TM times:</strong> 1 fetch of <span class="mono">B</span> + <span id="up-tm1" class="mono">8</span> of <span class="mono">A</span> does <span id="up-tm2" class="mono">8</span> math steps (<span id="up-fetches" class="mono">9 fetches / 8 steps = 1.125</span> vs <span class="mono">2.0</span> at <span class="mono">TM=1</span>).</li>
+            <li><strong style="color:var(--foreground)">No waiting on previous math:</strong> Keeping <span id="up-totals" class="mono">8</span> separate running totals (<span class="mono">acc[0..TM-1]</span>) lets the worker start the next step before the previous addition finishes.</li>
+          </ul>
+        </div>
+
+        <div class="box">
+          <div class="bold" style="color:var(--warning); font-size:12px; margin-bottom:5px;">Why Too-Big TM Slows Down (Downside)</div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">Fewer workers means idle cores:</strong> When one group of workers waits on memory, the GPU switches to another group to stay busy. Bigger <span class="mono">TM</span> leaves fewer groups (<span id="dn-warps" class="mono">4</span>), so the core runs out of other work and sits idle.</li>
+            <li><strong style="color:var(--foreground)">Each worker takes more fast memory:</strong> Keeping more running totals (<span id="dn-regs" class="mono">8</span>) eats up the chip's tiny fast memory (<span class="mono">65,536</span> slots). Fewer blocks can fit on the chip at once&mdash;or numbers spill out into slow main memory.</li>
+          </ul>
+        </div>
+
+        <div class="box">
+          <div class="bold" style="color:var(--chart-1); font-size:12px; margin-bottom:5px;">Why Copy Rounds &amp; Constant SMEM Matter</div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">Copy rounds (<span id="cp-val" class="mono">8</span>/array):</strong> Same HBM bytes/block, fewer workers &rarr; each worker issues more global loads before <span class="mono">__syncthreads()</span> (serializes when 1 warp is left).</li>
+            <li><strong style="color:var(--foreground)">Constant SMEM (<span id="sm-val" class="mono">8 KB</span>/blk):</strong> Never changes with <span class="mono">TM</span>, isolating the sweep; caps <span class="mono">32&times;32</span> at <span class="mono">&le;28 blk/SM</span> (&le;28 warps/SM at <span class="mono">TM=32</span>).</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: TABLE & U-CURVE ================= -->
+    <section id="panel-curve" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>2. Analytic Sweep Table &amp; Why Time Forms a U-Curve (8a &amp; 8c)</h2>
+          <p>Click any row to select <span class="mono">TM</span>. <span class="mono">a2.py</span> enforces <span class="mono">BM % TM == 0</span> and <span class="mono">32 &le; NT &le; 1024</span> (<span class="mono">NT % 32 == 0</span>).</p>
+        </div>
+        <span id="curve-tile-badge" class="badge accent-tint">Tile: 32&times;32, BK=32 (8 KB SMEM/blk)</span>
+      </div>
+
+      <div class="grid-2">
+        <!-- Sweep Table -->
+        <div class="box">
+          <table>
+            <thead>
+              <tr>
+                <th>TM</th>
+                <th>Threads (NT)</th>
+                <th>Warps/blk</th>
+                <th>SMEM rd/FMA</th>
+                <th>Sums (acc)</th>
+                <th>Copy rds/arr</th>
+                <th>Rule Check</th>
+              </tr>
+            </thead>
+            <tbody id="sweep-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Schematic Expected Curve + Force Bars -->
+        <div class="stack">
+          <div class="box">
+            <div class="mat-label">
+              <span>Expected Time vs <span class="mono">TM</span> Mechanism Schematic</span>
+              <span class="muted mono" style="font-size:11px;">Predict by hand first (8a)</span>
+            </div>
+            <svg id="curve-svg" viewBox="0 0 460 215" style="width:100%; min-width:340px; height:auto;"></svg>
+          </div>
+
+          <div class="grid-2" style="grid-template-columns: 1fr 1fr; gap: 10px;">
+            <div class="box">
+              <div class="bold" style="color:var(--success); font-size:12px; margin-bottom:4px;">Left Side Falls (TM &uarr;)</div>
+              <ul class="tight muted">
+                <li><strong style="color:var(--foreground)">Bs reuse:</strong> SMEM reads/FMA drop <span class="mono">2.00 &rarr; 1.50 &rarr; 1.25 &rarr; 1.125</span>.</li>
+                <li><strong style="color:var(--foreground)">Thread ILP:</strong> <span class="mono">TM</span> independent <span class="mono">acc[m]</span> accumulators hide FMA latency.</li>
+                <li><strong style="color:var(--foreground)">Fewer barriers/warp:</strong> fewer warps contend on SMEM banks.</li>
+              </ul>
+            </div>
+            <div class="box">
+              <div class="bold" style="color:var(--warning); font-size:12px; margin-bottom:4px;">Right Side Rises (TM too big)</div>
+              <ul class="tight muted">
+                <li><strong style="color:var(--foreground)">Diminishing gain:</strong> <span class="mono">1.06 &rarr; 1.03</span> saves &lt;3% SMEM reads.</li>
+                <li><strong style="color:var(--foreground)">Warp starvation:</strong> <span class="mono">NT</span> drops to 64 (2w) &amp; 32 (1w); 32-blk/SM &amp; regs cap total warps/quadrant.</li>
+                <li><strong style="color:var(--foreground)">Register pressure:</strong> big <span class="mono">acc[TM]</span> cuts <span class="mono">blk/SM</span> (or spills at <span class="mono">64&times;64, TM=64</span>).</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: SM OCCUPANCY & 4 QUADRANTS ================= -->
+    <section id="panel-sm" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>3. H100 SM Occupancy &amp; Warps per Quadrant Explorer (8c)</h2>
+          <p>H100 SM: <strong>4 quadrants</strong> &bull; max <strong>64 warps</strong> (16/quadrant) &bull; max <strong>32 blocks</strong> &bull; <strong>65,536 regs</strong> &bull; <strong>228 KB SMEM</strong>.</p>
+        </div>
+        <div class="controls-row">
+          <div class="ctrl-box">
+            <label for="regs-slider" class="muted">Assumed/Measured <span class="mono">regs/thread</span>:</label>
+            <input id="regs-slider" type="range" min="20" max="255" value="40" />
+            <span id="regs-val" class="mono bold" style="min-width:28px; text-align:right;">40</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-4">
+        <div class="box">
+          <div class="muted" style="font-size:11.5px;">Thread Limit (<span class="mono">2048 / NT</span>)</div>
+          <div id="lim-thr" class="stat-val">16 blk/SM</div>
+        </div>
+        <div class="box">
+          <div class="muted" style="font-size:11.5px;">SMEM Limit (<span class="mono">228 KB / smem</span>)</div>
+          <div id="lim-smem" class="stat-val">28 blk/SM</div>
+        </div>
+        <div class="box">
+          <div class="muted" style="font-size:11.5px;">Register Limit (<span class="mono">65536 / (NT&middot;regs)</span>)</div>
+          <div id="lim-reg" class="stat-val">12 blk/SM</div>
+        </div>
+        <div class="box" style="border-color:var(--primary);">
+          <div class="muted" style="font-size:11.5px;">Active <span class="mono">blk/SM</span> (min with 32)</div>
+          <div id="lim-final" class="stat-val" style="color:var(--chart-1);">12 blk/SM</div>
+        </div>
+      </div>
+
+      <!-- Plain-English Q&A: What Actually Sits Idle? -->
+      <div class="callout stack" style="gap:6px;">
+        <div><strong>Q: When <span class="mono">TM</span> gets big, do whole GPU cores (SMs) sit empty, or what actually sits idle?</strong></div>
+        <ul class="tight">
+          <li><strong>Every GPU core (all 132 of them) still gets work</strong>&mdash;none of the 132 cores are left empty without blocks.</li>
+          <li><strong>The slowdown happens <em>inside</em> each core:</strong> when <span class="mono">TM</span> is too big, each block brings only <strong>1 or 2 small worker groups</strong>, and hardware limits stop the core from packing in enough extra blocks to make up for it.</li>
+          <li>So whenever those few groups pause to wait for data from memory, <strong>the core's calculators sit unused</strong> because there is no backup group ready to use them.</li>
+        </ul>
+      </div>
+
+      <!-- 4 Quadrants Visual -->
+      <div class="box stack">
+        <div class="mat-label" style="margin-bottom:0;">
+          <span>Resident Warps Across the 4 Quadrants of One H100 SM (16 Warp Slots / Quadrant)</span>
+          <span id="quad-formula" class="badge ok-tint">12 blk/SM &times; 4 warps/blk = 48 warps/SM &rarr; 12.0 warps/quadrant</span>
+        </div>
+        <div id="quad-container" class="quad-grid"></div>
+      </div>
+
+      <!-- Shape Comparison (M=128 vs 1024 vs 8192) & Run-to-Run Noise -->
+      <div class="grid-2">
+        <div class="box">
+          <div class="mat-label"><span>Does Shape (<span class="mono">M</span>) Shift the Minimum? (Grid Supply vs SM Capacity)</span></div>
+          <table>
+            <thead>
+              <tr>
+                <th>Shape M</th>
+                <th>Total Grid Blks</th>
+                <th>Blks / SM (132 SMs)</th>
+                <th>Max Blks an SM Gets</th>
+                <th>Effective Warps/Quad</th>
+              </tr>
+            </thead>
+            <tbody id="shape-tbody"></tbody>
+          </table>
+          <div class="muted" style="font-size:11.5px; margin-top:7px;">
+            At <span class="mono">M=128</span>, <span class="mono">32&times;32</span> launches <span class="mono">1,536</span> blocks (<span class="mono">11–12/SM</span>) and <span class="mono">64&times;64</span> launches <span class="mono">384</span> blocks (<span class="mono">2–3/SM</span>) — grid supply caps resident blocks below <span class="mono">blk/SM</span> when <span class="mono">TM</span> is large!
+          </div>
+        </div>
+
+        <div class="box stack">
+          <div class="bold" style="font-size:12.5px;">8(c) Formula &amp; Reproducibility Check</div>
+          <div class="code-box" style="font-size:11.5px;">
+            <div><span class="hl">Warps / SM</span> = <span class="mono">blk_per_SM &times; (NT / 32)</span></div>
+            <div><span class="ty">Warps / Quadrant</span> = <span class="mono">(blk_per_SM &times; (NT / 32)) / 4</span></div>
+            <div class="muted" style="margin-top:4px;">// Why 2nd run is required in 8(c):</div>
+            <div>Compare <span class="nu">|t(TM_min) - t(TM_neighbor)|</span> (knob signal)</div>
+            <div>against <span class="kw">|t_run1(TM) - t_run2(TM)|</span> (measurement jitter).</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: 64x64 REGISTER CLIFF ================= -->
+    <section id="panel-reg64" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>4. Why <span class="mono">64&times;64 (BK=8)</span> Falls Until <span class="mono">TM=32</span>, Then Rises at <span class="mono">TM=64</span> (8d)</h2>
+          <p>Compare <span class="mono">NT</span> and live register demand in <span class="mono">32&times;32</span> vs <span class="mono">64&times;64</span>.</p>
+        </div>
+        <span class="badge warn-tint">255-Register Hardware Ceiling &amp; 65,536 Regs/SM</span>
+      </div>
+
+      <!-- Plain-English Summary of 8(d) -->
+      <div class="grid-2">
+        <div class="callout stack" style="gap:5px;">
+          <div class="bold" style="color:var(--success);">1. Why <span class="mono">64&times;64</span> keeps getting faster up to <span class="mono">TM = 32</span> (Simple Words)</div>
+          <ul class="tight">
+            <li>A <span class="mono">64&times;64</span> tile has <strong><span class="mono">4,096</span> cells</strong> (<span class="mono">4&times;</span> more than <span class="mono">32&times;32</span>).</li>
+            <li>So at <span class="mono">TM = 32</span>, a block still has <strong><span class="mono">128</span> workers (<span class="mono">4</span> groups of 32)</strong> instead of shrinking to <span class="mono">1</span> group like <span class="mono">32&times;32</span> did&mdash;plenty of worker groups to keep the core busy, while <span class="mono">32</span> running totals fit comfortably in fast memory.</li>
+          </ul>
+        </div>
+
+        <div class="callout-warn stack" style="gap:5px;">
+          <div class="bold" style="color:var(--warning);">2. Why <span class="mono">TM = 64</span> slows down (What happens to registers)</div>
+          <ul class="tight">
+            <li>Each worker now holds <strong><span class="mono">64</span> running totals</strong> plus unrolled loop temporaries all at once (hardware limit: max <strong><span class="mono">255</span> slots/worker</strong>, <strong><span class="mono">65,536</span> slots/core</strong>).</li>
+            <li><strong>Fewer blocks fit (<span class="mono">b/SM</span> drops):</strong> <span class="mono">64</span> workers &times; huge slots/worker eats up the <span class="mono">65,536</span> pool, leaving too few worker groups to hide memory waits.</li>
+            <li><strong>Overflow (<span class="mono">spill &gt; 0</span>):</strong> Past <span class="mono">255</span> slots/worker, extra numbers spill into slow main memory.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="box stack">
+          <div class="mat-label"><span>Why <span class="mono">TM=32</span> Works in <span class="mono">64&times;64</span> (Unlike <span class="mono">32&times;32</span>)</span></div>
+          <table>
+            <thead>
+              <tr><th>Metric at TM = 32</th><th>32&times;32 (BK=32)</th><th>64&times;64 (BK=8)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Threads / block (<span class="mono">NT</span>)</td><td>32</td><td style="color:var(--success); font-weight:700;">128</td></tr>
+              <tr><td>Warps / block</td><td style="color:var(--error);">1 warp</td><td style="color:var(--success); font-weight:700;">4 warps (1/quad)</td></tr>
+              <tr><td>Copy loads / thread / arr</td><td>32 rounds</td><td>4 rounds</td></tr>
+              <tr><td>Accumulator regs (<span class="mono">acc[32]</span>)</td><td>32</td><td>32</td></tr>
+            </tbody>
+          </table>
+          <div class="muted" style="font-size:12px;">
+            In <span class="mono">64&times;64</span>, <span class="mono">BM&times;BN = 4,096</span> (4&times; larger), so at <span class="mono">TM=32</span> a block still has <strong>4 warps</strong> (128 threads) and ~40–60 registers/thread stays well inside the SM register budget.
+          </div>
+        </div>
+
+        <div class="box stack">
+          <div class="mat-label"><span>What Happens to Registers at <span class="mono">TM = 64</span> in <span class="mono">64&times;64</span>?</span></div>
+          <div>
+            <div class="mat-label" style="font-size:11.5px;"><span>Minimum Live Floats per Thread (<span class="mono">acc[64]</span> + <span class="mono">As/Bs</span> unrolled temps + addr)</span><span class="mono warn-tint badge">64 sums + temps &rarr; ~100–255 regs</span></div>
+            <div style="display:flex; flex-direction:column; gap:7px; margin-top:6px;">
+              <div>
+                <div class="mat-label" style="font-size:11px; margin-bottom:2px;"><span>TM = 16 (<span class="mono">acc[16]</span>, NT=256)</span><span class="mono muted">16 sums (~32–48 regs)</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:18%; background:var(--success);"></div></div>
+              </div>
+              <div>
+                <div class="mat-label" style="font-size:11px; margin-bottom:2px;"><span>TM = 32 (<span class="mono">acc[32]</span>, NT=128)</span><span class="mono muted">32 sums (~56–80 regs)</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:31%; background:var(--chart-1);"></div></div>
+              </div>
+              <div>
+                <div class="mat-label" style="font-size:11px; margin-bottom:2px;"><span>TM = 64 (<span class="mono">acc[64]</span>, NT=64, <span class="mono">#pragma unroll</span> BK=8&times;64)</span><span class="mono" style="color:var(--error);">64 sums + unrolled loads &rarr; hits ceiling / spills or crushes blk/SM</span></div>
+                <div class="bar-track"><div class="bar-fill" style="width:88%; background:var(--error);"></div></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="callout-warn">
+            <strong>What to read from <span class="mono">plot.py</span> / <span class="mono">sweep_tm.json</span> at <span class="mono">k4_64x64_bk8_tm64</span>:</strong>
+            Check <span class="mono">regs</span>, <span class="mono">spill</span>, and <span class="mono">b/SM</span>:
+            <span class="mono">__launch_bounds__(64)</span> allows up to <strong>255 regs/thread</strong> (<span class="mono">65536/64 = 1024 &gt; 255</span>), so <span class="mono">nvcc</span> either packs massive unrolled live ranges near <strong>255 regs</strong> (slashing <span class="mono">blk/SM = &lfloor;65536 / (64&middot;regs)&rfloor;</span> to ~4–8 blocks = only 2–4 warps/quadrant) or <strong>spills to local memory</strong> (<span class="mono">spill &gt; 0</span>).
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: SOLVE ORDER ================= -->
+    <section id="panel-plan" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>5. Step-by-Step Plan to Solve Problem 8 (7 Points)</h2>
+          <p>Strict rule from PDF Section 2 &amp; Part C: complete <strong>8(a) on paper before running Modal</strong>.</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">8(a) &mdash; Hand Table &amp; Predicted Curve</span>
+            <span class="badge warn-tint">2 pts &bull; &#9997; By hand first</span>
+          </div>
+          <ul class="tight muted">
+            <li>For <span class="mono">32&times;32 (BK=32)</span>, write table of <span class="mono">TM = 1..32</span> (and note why <span class="mono">TM=64</span> is invalid): <span class="mono">NT</span>, warps/block, SMEM reads/FMA (<span class="mono">1 + 1/TM</span>), sums in regs (<span class="mono">TM</span>).</li>
+            <li>Sketch expected time at <span class="mono">M=1,024</span> vs <span class="mono">TM</span>; label falling left side &amp; rising right side.</li>
+          </ul>
+        </div>
+
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">8(b) &mdash; Run Sweep &amp; Generate Plot</span>
+            <span class="badge c1-tint">1 pt &bull; Modal H100</span>
+          </div>
+          <ul class="tight muted">
+            <li>Run <span class="mono">modal run a2.py::sweep --knob tm</span>.</li>
+            <li>Run <span class="mono">python plot.py</span> to produce <span class="mono">figures/sweep_tm.png</span> (stamped with app ID) and printed <span class="mono">regs / spill / b/SM</span> table.</li>
+          </ul>
+        </div>
+
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">8(c) &mdash; Minimum, Quadrants, Shapes &amp; 2nd Run</span>
+            <span class="badge ok-tint">3 pts &bull; Analysis + Run 2</span>
+          </div>
+          <ul class="tight muted">
+            <li>State minimum <span class="mono">TM</span>; explain falling left side (SMEM reads/FMA + ILP) and rising right side (low warps/quadrant + copy rounds/barrier).</li>
+            <li>Compute <span class="mono">warps/quadrant = blk/SM &times; (NT/32) / 4</span> at every <span class="mono">TM</span>.</li>
+            <li>Check if minimum <span class="mono">TM</span> matches across <span class="mono">M = 128, 1024, 8192</span>.</li>
+            <li>Run <span class="mono">modal run a2.py::sweep --knob tm</span> a <strong>second time</strong> (<span class="mono">a2.py</span> auto-saves <span class="mono">sweep_tm_run2.json</span>) and compare run-to-run delta vs <span class="mono">TM</span> delta.</li>
+          </ul>
+        </div>
+
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">8(d) &mdash; <span class="mono">64&times;64</span> Registers at <span class="mono">TM=64</span></span>
+            <span class="badge c2-tint">1 pt &bull; Register Analysis</span>
+          </div>
+          <ul class="tight muted">
+            <li>Quote exact <span class="mono">regs</span>, <span class="mono">spill</span>, and <span class="mono">blk/SM</span> at <span class="mono">TM=32</span> vs <span class="mono">TM=64</span> in <span class="mono">64&times;64</span>.</li>
+            <li>Explain how <span class="mono">acc[64]</span> + unrolled inner loop drives register usage up, cutting occupancy / causing spills.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const TMS = [1, 2, 4, 8, 16, 32, 64];
+    const SHAPES = [128, 1024, 8192];
+    const N_DIM = 12288;
+
+    const state = {
+      tile: 32,   // 32 -> (BM=32, BN=32, BK=32), 64 -> (BM=64, BN=64, BK=8)
+      tm: 8,
+      m: 1024,
+      regs: 40,
+      tab: "mech"
+    };
+
+    function cfgParams(tile, tm) {
+      const bm = tile, bn = tile, bk = tile === 32 ? 32 : 8;
+      const smemBytes = (bm * bk + bk * bn) * 4;
+      let rejected = null;
+      if (bm % tm !== 0) rejected = 'divides (BM % TM != 0; TM > BM)';
+      const nt = Math.floor((bm * bn) / tm);
+      if (!rejected && (nt < 32 || nt > 1024 || nt % 32 !== 0)) {
+        rejected = `threads (NT = ${nt} outside 32..1024)`;
+      }
+      return {
+        bm, bn, bk, tm, nt,
+        warps: nt / 32,
+        readsPerFma: (tm + 1) / tm,
+        sums: tm,
+        copyRounds: (bm * bk) / nt,
+        smemBytes,
+        rejected
+      };
+    }
+
+    function estRegsDefault(tile, tm) {
+      if (tile === 32) {
+        const map = { 1: 28, 2: 30, 4: 32, 8: 38, 16: 52, 32: 76, 64: 96 };
+        return map[tm] || 40;
+      } else {
+        const map = { 1: 28, 2: 30, 4: 32, 8: 36, 16: 48, 32: 72, 64: 138 };
+        return map[tm] || 48;
+      }
+    }
+
+    function renderControls() {
+      document.querySelectorAll('.tile-btn').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.tile) === state.tile);
+      });
+      document.querySelectorAll('.tm-btn').forEach(b => {
+        const v = Number(b.dataset.tm);
+        const c = cfgParams(state.tile, v);
+        b.classList.toggle('rejected', Boolean(c.rejected));
+        b.classList.toggle('active', v === state.tm);
+      });
+      document.querySelectorAll('.m-btn').forEach(b => {
+        b.classList.toggle('active', Number(b.dataset.m) === state.m);
+      });
+      document.querySelectorAll('.tab-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === state.tab);
+      });
+      document.querySelectorAll('.tab-panel').forEach(p => {
+        p.classList.toggle('hidden', p.id !== `panel-${state.tab}`);
+      });
+    }
+
+    function renderStats() {
+      const c = cfgParams(state.tile, state.tm);
+      const gx = N_DIM / c.bn;
+      const gy = state.m / c.bm;
+      const totalBlocks = gx * gy;
+
+      document.getElementById('st-m-lbl').textContent = `M=${state.m.toLocaleString()}`;
+      document.getElementById('st-grid').textContent = `${totalBlocks.toLocaleString()} blocks`;
+      document.getElementById('st-grid-sub').textContent = `${gx}×${gy} • ${(totalBlocks / 132).toFixed(1)} blks / SM`;
+
+      const banner = document.getElementById('rej-banner');
+      if (c.rejected) {
+        document.getElementById('st-nt').textContent = `Invalid (${c.nt} thr)`;
+        document.getElementById('st-nt-sub').textContent = `Breaks rule: ${c.rejected}`;
+        document.getElementById('st-reads').textContent = `—`;
+        document.getElementById('st-reads-sub').textContent = `Not compiled by a2.py`;
+        document.getElementById('st-regs').textContent = `—`;
+        document.getElementById('st-regs-sub').textContent = `Rejected before nvcc`;
+        banner.classList.remove('hidden');
+        banner.innerHTML = `<strong>Rejected by <code>a2.py::broken_rule</code>:</strong> <code>k4_${c.bm}x${c.bn}_bk${c.bk}_tm${c.tm}</code> breaks <code>${c.rejected}</code>. Select a valid <code>TM</code> to inspect active threads and warps.`;
+        return;
+      }
+      banner.classList.add('hidden');
+
+      document.getElementById('st-nt').textContent = `${c.nt} threads (${c.warps} warp${c.warps > 1 ? 's' : ''})`;
+      document.getElementById('st-nt-sub').textContent = `NT = ${c.bm}×${c.bn} / ${c.tm}`;
+      document.getElementById('st-reads').textContent = `${c.readsPerFma.toFixed(4).replace(/0+$/, '').replace(/\.$/, '.0')} reads/FMA`;
+      document.getElementById('st-reads-sub').textContent = `(${c.tm} As + 1 Bs) / ${c.tm} FMAs = ${c.tm + 1}/${c.tm}`;
+      document.getElementById('st-regs').textContent = `${c.sums} sums (acc[${c.tm}])`;
+      document.getElementById('st-regs-sub').textContent = `${c.smemBytes / 1024} KB SMEM/blk • ${c.copyRounds % 1 === 0 ? c.copyRounds : c.copyRounds.toFixed(2)} copy ld/arr`;
+    }
+
+    function renderMech() {
+      const c = cfgParams(state.tile, state.tm);
+      document.getElementById('mech-cfg-badge').textContent = `k4_${c.bm}x${c.bn}_bk${c.bk}_tm${c.tm}`;
+      document.getElementById('mech-strip-lbl').textContent = c.rejected ? `Invalid TM=${c.tm}` : `1 col × ${c.tm} rows (of ${c.bm}×${c.bn})`;
+
+      document.getElementById('plain-cells').textContent = (c.bm * c.bn).toLocaleString();
+      document.getElementById('plain-tm').textContent = c.tm;
+      document.getElementById('sm-val').textContent = `${c.smemBytes / 1024} KB`;
+
+      if (c.rejected) {
+        ['up-tm1', 'up-tm2', 'up-fetches', 'up-totals', 'dn-warps', 'dn-regs', 'cp-val'].forEach(id => {
+          document.getElementById(id).textContent = '—';
+        });
+      } else {
+        document.getElementById('up-tm1').textContent = c.tm;
+        document.getElementById('up-tm2').textContent = c.tm;
+        document.getElementById('up-fetches').textContent = `${c.tm + 1} fetches / ${c.tm} steps = ${c.readsPerFma.toFixed(3).replace(/0+$/, '').replace(/\.$/, '.0')}`;
+        document.getElementById('up-totals').textContent = c.tm;
+        document.getElementById('dn-warps').textContent = `${c.warps} group${c.warps > 1 ? 's' : ''}`;
+        document.getElementById('dn-regs').textContent = c.tm;
+        document.getElementById('cp-val').textContent = c.copyRounds % 1 === 0 ? c.copyRounds : c.copyRounds.toFixed(1);
+      }
+
+      const svg = document.getElementById('mech-svg');
+      if (c.rejected) {
+        svg.innerHTML = `<rect x="20" y="30" width="520" height="230" rx="8" fill="#1e293b" stroke="#f87171" stroke-dasharray="5 4"/>
+          <text x="280" y="138" text-anchor="middle" fill="#f87171" font-size="14" font-weight="700">k4_${c.bm}x${c.bn}_bk${c.bk}_tm${c.tm} is rejected (${c.rejected})</text>
+          <text x="280" y="164" text-anchor="middle" fill="#94a3b8" font-size="12">${c.bm === 32 ? 'A 32-row tile cannot hold a 64-element vertical strip.' : `NT = ${c.nt} exceeds CUDA's 1,024 threads/block hardware maximum.`}</text>`;
+        return;
+      }
+
+      // Draw As (BM x BK), Bs (BK x BN), and C tile (BM x BN) scaled to 160x160 box
+      const tilePx = 168;
+      const asW = c.bk === 32 ? 96 : 38;
+      const asX = 22, asY = 92;
+      const cX = 152, cY = 92;
+      const bsX = 152, bsY = 22, bsH = c.bk === 32 ? 54 : 28;
+
+      const stripH = (c.tm / c.bm) * tilePx;
+      const colW = Math.max(5, tilePx / c.bn);
+      const kColX = asX + asW * 0.45;
+      const kRowY = bsY + bsH * 0.45;
+
+      // Grid lines for thread row bands inside C
+      const bands = c.bm / c.tm;
+      let bandLines = '';
+      for (let i = 1; i < bands; i++) {
+        const y = cY + (i * tilePx) / bands;
+        bandLines += `<line x1="${cX}" y1="${y}" x2="${cX + tilePx}" y2="${y}" stroke="#334155" stroke-width="0.8" stroke-dasharray="2 2"/>`;
+      }
+
+      svg.innerHTML = `
+        <!-- Bs chunk -->
+        <rect x="${bsX}" y="${bsY}" width="${tilePx}" height="${bsH}" rx="3" fill="#1e293b" stroke="#334155"/>
+        <rect x="${bsX}" y="${kRowY}" width="${tilePx}" height="5" fill="rgba(251,191,36,0.18)"/>
+        <rect x="${bsX + 2}" y="${kRowY - 1}" width="${colW + 2}" height="7" rx="1.5" fill="#fbbf24"/>
+        <text x="${bsX + tilePx / 2}" y="${bsY - 6}" text-anchor="middle" fill="#94a3b8" font-size="11" font-family="monospace">Bs[${c.bk}][${c.bn}] (1 read: b_val)</text>
+
+        <!-- As chunk -->
+        <rect x="${asX}" y="${asY}" width="${asW}" height="${tilePx}" rx="3" fill="#1e293b" stroke="#334155"/>
+        <rect x="${kColX}" y="${asY}" width="5" height="${tilePx}" fill="rgba(56,189,248,0.16)"/>
+        <rect x="${kColX - 1}" y="${asY}" width="7" height="${Math.max(5, stripH)}" rx="1.5" fill="#38bdf8"/>
+        <text x="${asX + asW / 2}" y="${asY - 6}" text-anchor="middle" fill="#94a3b8" font-size="11" font-family="monospace">As[${c.bm}][${c.bk}]</text>
+        <text x="${asX + asW / 2}" y="${asY + tilePx + 15}" text-anchor="middle" fill="#38bdf8" font-size="11" font-family="monospace">${c.tm} reads</text>
+
+        <!-- C block tile -->
+        <rect x="${cX}" y="${cY}" width="${tilePx}" height="${tilePx}" rx="3" fill="#1e293b" stroke="#475569" stroke-width="1.3"/>
+        ${bandLines}
+        <!-- Warp 0 horizontal neighbor threads (t = 0..min(31, BN-1)) -->
+        <rect x="${cX}" y="${cY}" width="${Math.min(32, c.bn) * (tilePx / c.bn)}" height="${Math.max(5, stripH)}" fill="rgba(99,102,241,0.20)" stroke="rgba(99,102,241,0.55)" stroke-width="1"/>
+        <!-- Thread 0 strip -->
+        <rect x="${cX + 1}" y="${cY}" width="${colW + 2}" height="${Math.max(5, stripH)}" rx="1.5" fill="#34d399"/>
+        <text x="${cX + tilePx / 2}" y="${cY + tilePx + 15}" text-anchor="middle" fill="#f1f5f9" font-size="11" font-family="monospace">Tile C (${c.bm}×${c.bn}) • ${bands} row band${bands > 1 ? 's' : ''} × ${c.bn} cols = ${c.nt} threads</text>
+
+        <!-- Right callout metrics inside SVG -->
+        <rect x="342" y="42" width="204" height="218" rx="8" fill="#1e293b" stroke="#334155"/>
+        <text x="354" y="64" fill="#f1f5f9" font-size="12" font-weight="700">1 Thread @ 1 Step k:</text>
+        <text x="354" y="86" fill="#fbbf24" font-size="11.5" font-family="monospace">Bs reads : 1</text>
+        <text x="354" y="105" fill="#38bdf8" font-size="11.5" font-family="monospace">As reads : ${c.tm}</text>
+        <text x="354" y="124" fill="#34d399" font-size="11.5" font-family="monospace">FMAs     : ${c.tm}</text>
+        <line x1="354" y1="135" x2="534" y2="135" stroke="#334155"/>
+        <text x="354" y="154" fill="#f1f5f9" font-size="11.5" font-family="monospace" font-weight="700">Reads/FMA: ${(c.readsPerFma).toFixed(3)}</text>
+        <text x="354" y="176" fill="#a78bfa" font-size="11.5" font-family="monospace">Warps/blk: ${c.warps}</text>
+        <text x="354" y="195" fill="#94a3b8" font-size="11" font-family="monospace">Warp 0 covers:</text>
+        <text x="354" y="212" fill="#94a3b8" font-size="11" font-family="monospace">${c.bn === 32 ? 'all 32 cols of 1 band' : '32 of 64 cols (half band)'}</text>
+        <text x="354" y="232" fill="#94a3b8" font-size="11" font-family="monospace">(coalesced C stores!)</text>
+      `;
+    }
+
+    function renderCurveAndTable() {
+      const bm = state.tile, bk = state.tile === 32 ? 32 : 8;
+      const smemKB = ((bm * bk * 2) * 4) / 1024;
+      document.getElementById('curve-tile-badge').textContent = `Tile: ${bm}×${bm}, BK=${bk} (${smemKB} KB SMEM/blk)`;
+
+      const tbody = document.getElementById('sweep-tbody');
+      tbody.innerHTML = TMS.map(tm => {
+        const c = cfgParams(state.tile, tm);
+        const cls = [
+          'row-click',
+          tm === state.tm ? 'row-active' : '',
+          c.rejected ? 'row-rej' : ''
+        ].filter(Boolean).join(' ');
+        if (c.rejected) {
+          return `<tr class="${cls}" data-rowtm="${tm}">
+            <td>${tm}</td><td>${c.nt}</td><td>—</td><td>—</td><td>${tm}</td><td>—</td>
+            <td>rejected (${c.bm % tm !== 0 ? 'divides' : 'threads'})</td>
+          </tr>`;
+        }
+        return `<tr class="${cls}" data-rowtm="${tm}">
+          <td>${tm}</td>
+          <td>${c.nt}</td>
+          <td>${c.warps}</td>
+          <td>${c.tm + 1}/${c.tm} = ${c.readsPerFma.toFixed(4).replace(/0+$/, '').replace(/\.$/, '.00')}</td>
+          <td>${c.sums}</td>
+          <td>${c.copyRounds % 1 === 0 ? c.copyRounds : c.copyRounds.toFixed(1)}</td>
+          <td style="color:var(--success)">valid</td>
+        </tr>`;
+      }).join('');
+
+      tbody.querySelectorAll('tr[data-rowtm]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          state.tm = Number(tr.dataset.rowtm);
+          state.regs = estRegsDefault(state.tile, state.tm);
+          document.getElementById('regs-slider').value = state.regs;
+          updateAll();
+        });
+      });
+
+      // Render qualitative U-curve schematic SVG
+      const validPts = state.tile === 32
+        ? [
+            { tm: 1, y: 1.95 }, { tm: 2, y: 1.42 }, { tm: 4, y: 1.10 },
+            { tm: 8, y: 1.00 }, { tm: 16, y: 1.08 }, { tm: 32, y: 1.38 }
+          ]
+        : [
+            { tm: 4, y: 1.55 }, { tm: 8, y: 1.24 }, { tm: 16, y: 1.06 },
+            { tm: 32, y: 1.00 }, { tm: 64, y: 1.34 }
+          ];
+
+      const xFor = tm => 52 + Math.log2(tm) * 60;
+      const yFor = val => 172 - ((val - 0.9) / 1.2) * 130;
+
+      const poly = validPts.map(p => `${xFor(p.tm)},${yFor(p.y)}`).join(' ');
+      const circles = validPts.map(p => {
+        const sel = p.tm === state.tm;
+        return `<circle cx="${xFor(p.tm)}" cy="${yFor(p.y)}" r="${sel ? 6.5 : 4.5}" fill="${sel ? '#34d399' : '#6366f1'}" stroke="#0f172a" stroke-width="1.5"/>`;
+      }).join('');
+
+      const xTicks = TMS.map(tm => {
+        const x = xFor(tm);
+        const rej = Boolean(cfgParams(state.tile, tm).rejected);
+        return `<text x="${x}" y="194" text-anchor="middle" fill="${rej ? '#f87171' : '#94a3b8'}" font-size="11" font-family="monospace">${tm}${rej ? '×' : ''}</text>`;
+      }).join('');
+
+      document.getElementById('curve-svg').innerHTML = `
+        <line x1="40" y1="175" x2="435" y2="175" stroke="#334155"/>
+        <line x1="40" y1="25" x2="40" y2="175" stroke="#334155"/>
+        <text x="16" y="102" text-anchor="middle" fill="#94a3b8" font-size="11" transform="rotate(-90 16 102)">Normalized Time</text>
+        <text x="240" y="211" text-anchor="middle" fill="#94a3b8" font-size="11">TM (log2 scale, × = rejected by rule)</text>
+        ${xTicks}
+        <polyline points="${poly}" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+        ${circles}
+        <text x="85" y="54" fill="#34d399" font-size="11" font-weight="700">&larr; High SMEM reads/FMA</text>
+        <text x="85" y="68" fill="#94a3b8" font-size="10.5">(1 + 1/TM = 2.0 &rarr; 1.125)</text>
+        <text x="280" y="54" fill="#fbbf24" font-size="11" font-weight="700">${state.tile === 32 ? 'Low warps/quad + 1-warp blk &rarr;' : 'Register cliff @ TM=64 &rarr;'}</text>
+        <text x="280" y="68" fill="#94a3b8" font-size="10.5">${state.tile === 32 ? '(NT=64, 32 &rarr; latency exposed)' : '(acc[64] + unroll &rarr; blk/SM drops / spills)'}</text>
+      `;
+    }
+
+    function renderSM() {
+      document.getElementById('regs-val').textContent = state.regs;
+      const c = cfgParams(state.tile, state.tm);
+      const quadContainer = document.getElementById('quad-container');
+
+      if (c.rejected) {
+        ['lim-thr', 'lim-smem', 'lim-reg', 'lim-final'].forEach(id => {
+          document.getElementById(id).textContent = '—';
+        });
+        document.getElementById('quad-formula').textContent = 'Invalid configuration';
+        quadContainer.innerHTML = `<div class="muted">Select a valid TM to compute SM quadrant occupancy.</div>`;
+        document.getElementById('shape-tbody').innerHTML = '';
+        return;
+      }
+
+      const limThr = Math.floor(2048 / c.nt);
+      const limSmem = Math.floor((228 * 1024) / c.smemBytes);
+      const limReg = Math.floor(65536 / (c.nt * state.regs));
+      const blkPerSm = Math.max(0, Math.min(32, limThr, limSmem, limReg));
+
+      document.getElementById('lim-thr').textContent = `${limThr} blk/SM`;
+      document.getElementById('lim-smem').textContent = `${limSmem} blk/SM`;
+      document.getElementById('lim-reg').textContent = `${limReg} blk/SM`;
+      document.getElementById('lim-final').textContent = `${blkPerSm} blk/SM`;
+
+      const warpsPerSm = blkPerSm * c.warps;
+      const warpsPerQuad = warpsPerSm / 4;
+
+      const qBadge = document.getElementById('quad-formula');
+      qBadge.textContent = `${blkPerSm} blk/SM × ${c.warps} w/blk = ${warpsPerSm} warps/SM → ${warpsPerQuad.toFixed(2).replace(/\.00$/, '')} warps/quadrant`;
+      qBadge.className = 'badge ' + (warpsPerQuad >= 8 ? 'ok-tint' : warpsPerQuad >= 4 ? 'warn-tint' : 'err-tint');
+
+      // Distribute warpsPerSm across 4 quadrants (round-robin)
+      let html = '';
+      for (let q = 0; q < 4; q++) {
+        const qWarps = Math.floor(warpsPerSm / 4) + (q < (warpsPerSm % 4) ? 1 : 0);
+        const slotCls = qWarps >= 8 ? 'filled' : qWarps >= 4 ? 'low' : 'starved';
+        let slots = '';
+        for (let s = 0; s < 16; s++) {
+          slots += `<div class="warp-slot ${s < qWarps ? slotCls : ''}">${s < qWarps ? 'W' + s : '·'}</div>`;
+        }
+        html += `<div class="quad-box">
+          <div class="mat-label" style="margin:0;">
+            <span>Quadrant ${q}</span>
+            <span class="mono" style="font-size:11px;">${qWarps} / 16 warps</span>
+          </div>
+          <div class="warp-slots">${slots}</div>
+        </div>`;
+      }
+      quadContainer.innerHTML = html;
+
+      // Shape comparison table
+      document.getElementById('shape-tbody').innerHTML = SHAPES.map(M => {
+        const blocks = (N_DIM / c.bn) * (M / c.bm);
+        const perSmAvg = blocks / 132;
+        const maxWave1 = Math.min(blkPerSm, Math.ceil(perSmAvg));
+        const effWarpsQuad = (maxWave1 * c.warps) / 4;
+        const cappedByGrid = Math.ceil(perSmAvg) < blkPerSm;
+        return `<tr class="${M === state.m ? 'row-active' : ''}">
+          <td>M = ${M.toLocaleString()}</td>
+          <td>${blocks.toLocaleString()}</td>
+          <td>${perSmAvg.toFixed(1)}</td>
+          <td style="color:${cappedByGrid ? 'var(--warning)' : 'var(--foreground)'}">${maxWave1}${cappedByGrid ? ' (grid-limited!)' : ` (= blk/SM)`}</td>
+          <td>${effWarpsQuad.toFixed(2)}</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function updateAll() {
+      renderControls();
+      renderStats();
+      renderMech();
+      renderCurveAndTable();
+      renderSM();
+    }
+
+    // Event listeners
+    document.querySelectorAll('.tile-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        state.tile = Number(b.dataset.tile);
+        if (cfgParams(state.tile, state.tm).rejected) {
+          state.tm = state.tile === 32 ? 8 : 16;
+        }
+        state.regs = estRegsDefault(state.tile, state.tm);
+        document.getElementById('regs-slider').value = state.regs;
+        updateAll();
+      });
+    });
+
+    document.querySelectorAll('.tm-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        state.tm = Number(b.dataset.tm);
+        state.regs = estRegsDefault(state.tile, state.tm);
+        document.getElementById('regs-slider').value = state.regs;
+        updateAll();
+      });
+    });
+
+    document.querySelectorAll('.m-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        state.m = Number(b.dataset.m);
+        updateAll();
+      });
+    });
+
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        state.tab = b.dataset.tab;
+        renderControls();
+      });
+    });
+
+    document.getElementById('regs-slider').addEventListener('input', e => {
+      state.regs = Number(e.target.value);
+      renderSM();
+    });
+
+    state.regs = estRegsDefault(state.tile, state.tm);
+    document.getElementById('regs-slider').value = state.regs;
+    updateAll();
+  </script>
+</body>
+</html>
