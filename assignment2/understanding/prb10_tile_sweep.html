@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Problem 10 (tile) — Block Tile vs Shape Visualizer</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --card-border: #2c3b52;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --chart-3: #34d399;
+      --chart-4: #fbbf24;
+      --chart-5: #fb7185;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 16px 40px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 13.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted-foreground); }
+    .bold { font-weight: 700; }
+    .container { max-width: 1140px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .hidden { display: none !important; }
+
+    /* Header */
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .header h1 { margin: 0 0 2px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+    .ctrl-box {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 5px 8px;
+    }
+    input[type="range"] { accent-color: var(--primary); width: 88px; cursor: pointer; }
+
+    /* Buttons & Tabs */
+    .pill-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--content); color: var(--foreground);
+      font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 130ms ease; white-space: nowrap;
+    }
+    .pill-btn:hover { border-color: var(--primary); }
+    .pill-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .pill-btn.mono { font-family: var(--mono); }
+
+    .tabs { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; white-space: nowrap; }
+    .tab-btn {
+      padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      font-family: var(--font); transition: all 130ms ease; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--foreground); border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+    /* Stats Strip */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 12px;
+    }
+    .stat-val { font-family: var(--mono); font-weight: 700; font-size: 14px; margin-top: 2px; }
+    .stat-sub { font-family: var(--mono); font-size: 11px; color: var(--muted-foreground); margin-top: 2px; }
+
+    /* Cards & Boxes */
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+    .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 11px; overflow-x: auto;
+    }
+    .code-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 12px; font-family: var(--mono); font-size: 12px;
+      line-height: 1.55; overflow-x: auto;
+    }
+
+    /* Layouts */
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; align-items: start; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; align-items: start; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 10px; align-items: start; }
+    .stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+    .mat-label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 600; margin-bottom: 6px; gap: 8px; flex-wrap: wrap;
+    }
+
+    /* Badges & Callouts */
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 5px;
+      font-size: 11px; font-family: var(--mono); font-weight: 600; border: 1px solid var(--border);
+    }
+    .accent-tint { background: rgba(99, 102, 241, 0.28); border-color: var(--primary); color: var(--foreground); }
+    .c1-tint { background: rgba(56, 189, 248, 0.2); border-color: var(--chart-1); color: var(--foreground); }
+    .c2-tint { background: rgba(167, 139, 250, 0.22); border-color: var(--chart-2); color: var(--foreground); }
+    .ok-tint { background: rgba(52, 211, 153, 0.2); border-color: var(--success); color: var(--success); }
+    .warn-tint { background: rgba(251, 191, 36, 0.18); border-color: var(--warning); color: var(--warning); }
+    .err-tint { background: rgba(248, 113, 113, 0.2); border-color: var(--error); color: var(--error); }
+
+    .callout {
+      background: rgba(99, 102, 241, 0.11); border: 1px solid rgba(99, 102, 241, 0.35);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+    .callout-warn {
+      background: rgba(251, 191, 36, 0.09); border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+    .callout-err {
+      background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.42);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+
+    /* Tables & 4x4 Heatmap Cells */
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th { color: var(--muted-foreground); font-weight: 600; background: rgba(15, 23, 42, 0.45); }
+    th:first-child, td:first-child { text-align: left; }
+    tr:last-child td { border-bottom: none; }
+
+    .hm-grid { display: grid; grid-template-columns: 52px repeat(4, 1fr); gap: 5px; align-items: stretch; }
+    .hm-hdr {
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--mono); font-size: 11px; color: var(--muted-foreground); font-weight: 700;
+    }
+    .hm-cell {
+      border-radius: 7px; border: 1px solid var(--border); padding: 7px 6px;
+      font-family: var(--mono); text-align: center; cursor: pointer;
+      display: flex; flex-direction: column; gap: 2px; transition: all 130ms ease;
+    }
+    .hm-cell:hover { border-color: var(--primary); transform: translateY(-1px); }
+    .hm-cell.selected { box-shadow: 0 0 0 2px var(--primary); }
+    .hm-cell.rejected { background: rgba(15, 23, 42, 0.65); color: var(--muted-foreground); opacity: 0.52; border-style: dashed; }
+    .hm-cell.disaster { background: rgba(248, 113, 113, 0.22); border-color: var(--error); color: var(--foreground); }
+    .hm-main { font-size: 12.5px; font-weight: 700; }
+    .hm-sub { font-size: 10px; opacity: 0.85; }
+
+    /* 11x12 SM Grid (132 SMs) */
+    .sm-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px; }
+    .sm-cell {
+      height: 24px; border-radius: 4px; border: 1px solid var(--border);
+      font-family: var(--mono); font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .sm-idle { background: rgba(248, 113, 113, 0.16); border-color: rgba(248, 113, 113, 0.5); color: var(--error); }
+    .sm-1 { background: rgba(251, 191, 36, 0.22); border-color: var(--warning); color: var(--foreground); }
+    .sm-2 { background: rgba(56, 189, 248, 0.24); border-color: var(--chart-1); color: var(--foreground); }
+    .sm-3 { background: rgba(52, 211, 153, 0.26); border-color: var(--success); color: var(--foreground); }
+
+    .bar-track { position: relative; height: 18px; border-radius: 999px; background: var(--card); border: 1px solid var(--border); overflow: hidden; }
+    .bar-fill { height: 100%; float: left; }
+    .wall-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--error); z-index: 3; }
+
+    .kw { color: #c084fc; }
+    .ty { color: #38bdf8; }
+    .nu { color: #fbbf24; }
+    .hl { color: #34d399; font-weight: 700; }
+    ul.tight { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header & Global Controls -->
+    <header class="header">
+      <div>
+        <h1>Problem 10 (<span class="mono">tile</span>): The Block's Tile Against the Shape</h1>
+        <p>Kernel 6 (<span class="mono">k6_vec.cu</span>) &bull; <span class="mono">BM, BN &isin; {32, 64, 128, 256}</span>, <span class="mono">BK = 16</span>, patches <span class="mono">4&times;4</span> &amp; <span class="mono">8&times;8</span></p>
+      </div>
+      <div class="controls-row">
+        <div class="ctrl-box">
+          <span class="muted">Patch:</span>
+          <button data-p="4" class="pill-btn p-btn mono">4&times;4</button>
+          <button data-p="8" class="pill-btn p-btn mono active">8&times;8</button>
+        </div>
+        <div class="ctrl-box">
+          <span class="muted">BM:</span>
+          <button data-bm="32" class="pill-btn bm-btn mono">32</button>
+          <button data-bm="64" class="pill-btn bm-btn mono">64</button>
+          <button data-bm="128" class="pill-btn bm-btn mono active">128</button>
+          <button data-bm="256" class="pill-btn bm-btn mono">256</button>
+        </div>
+        <div class="ctrl-box">
+          <span class="muted">BN:</span>
+          <button data-bn="32" class="pill-btn bn-btn mono">32</button>
+          <button data-bn="64" class="pill-btn bn-btn mono">64</button>
+          <button data-bn="128" class="pill-btn bn-btn mono active">128</button>
+          <button data-bn="256" class="pill-btn bn-btn mono">256</button>
+        </div>
+        <div class="ctrl-box">
+          <span class="muted">Shape M:</span>
+          <button data-m="128" class="pill-btn m-btn mono active">128</button>
+          <button data-m="1024" class="pill-btn m-btn mono">1,024</button>
+          <button data-m="8192" class="pill-btn m-btn mono">8,192</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Permanent Hardware Reference Banner -->
+    <section class="callout stack" style="gap:7px;">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <strong>The Core Tension of Problem 10 &mdash; Bigger Tile = Less HBM Traffic, Fewer Grid Blocks:</strong>
+        <span class="badge accent-tint">FMAs / HBM val = (BM &times; BN) / (BM + BN) &nbsp;|&nbsp; Grid Blocks = (12,288 / BN) &times; (M / BM)</span>
+      </div>
+      <div class="grid-4" style="gap:8px; font-size:11.5px;">
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--success)">HBM Reuse (10b):</strong> Bigger <span class="mono">BM&times;BN</span> does more math per global value copied (<span class="mono">16 &rarr; 128</span>).</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--warning)">132-SM Supply (10a):</strong> Bigger <span class="mono">BM&times;BN</span> cuts total blocks&mdash;leaving SMs <strong>idle</strong> at <span class="mono">M=128</span>!</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--chart-1)">SMEM / Block:</strong> <span class="mono">64&times;(BM+BN) B</span> (<span class="mono">4 KB..32 KB &le; 48 KB</span>; none exceed SMEM limit).</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--error)">Reg Ceiling (10d):</strong> At <span class="mono">NT=1,024</span>, an SM has only <span class="mono">65,536/1,024 = 64</span> regs/thread!</div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button data-tab="mech" class="tab-btn active">1. Core Mechanism (Tile Matrix &amp; Rules)</button>
+      <button data-tab="sm128" class="tab-btn">2. 11&times;12 SM Grid at M=128 (10a)</button>
+      <button data-tab="reuse" class="tab-btn">3. HBM Reuse &amp; Why Winner Moves (10b &amp; 10c)</button>
+      <button data-tab="disaster" class="tab-btn">4. The Disaster Config (10d)</button>
+      <button data-tab="plan" class="tab-btn">5. Solve Order (10a &rarr; 10d)</button>
+    </nav>
+
+    <!-- Live Summary Strip -->
+    <section class="stats">
+      <div class="stat-card">
+        <div class="muted">Grid Blocks @ <span id="st-mlbl" class="mono">M=128</span></div>
+        <div id="st-blks" class="stat-val">96 blocks</div>
+        <div id="st-blks-sub" class="stat-sub">96&times;1 &bull; 36 of 132 SMs idle!</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">HBM Reuse (<span class="mono">BM&middot;BN / (BM+BN)</span>)</div>
+        <div id="st-reuse" class="stat-val">64.0 FMAs / value</div>
+        <div id="st-reuse-sub" class="stat-sub">16,384 FMAs / 256 copied</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Threads &amp; Warps / Block (<span class="mono">NT</span>)</div>
+        <div id="st-nt" class="stat-val">256 threads (8 warps)</div>
+        <div id="st-nt-sub" class="stat-sub">16&times;16 patches &bull; 16 KB SMEM</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">SM Reg Budget / Thread (<span class="mono">65,536/NT</span>)</div>
+        <div id="st-regcap" class="stat-val">255 regs max (80 min)</div>
+        <div id="st-regcap-sub" class="stat-sub">Fits cleanly</div>
+      </div>
+    </section>
+
+    <!-- Dynamic Status Banner (Rejected / Skipped / Disaster) -->
+    <div id="status-banner" class="callout-err hidden"></div>
+
+    <!-- ================= TAB 1: CORE MECHANISM ================= -->
+    <section id="panel-mech" class="tab-panel card">
+      <div class="card-head">
+        <div>
+          <h2>1. What Problem 10 Tests: All 16 <span class="mono">BM &times; BN</span> Tiles (<span class="mono">BK=16</span>)</h2>
+          <p>Click any cell in the <span class="mono">4&times;4</span> tile grid to inspect its thread count, HBM reuse, and rule status.</p>
+        </div>
+        <span id="mech-badge" class="badge accent-tint">k6_128x128_bk16_8x8</span>
+      </div>
+
+      <div class="callout stack" style="gap:4px;">
+        <div><strong>Q: Where does &ldquo;All 16 <span class="mono">BM &times; BN</span> Tiles&rdquo; come from (vs <span class="mono">192 &times; 16</span> blocks)?</strong></div>
+        <ul class="tight">
+          <li><strong>&ldquo;All 16 tiles&rdquo;</strong> = <span class="mono">4</span> choices of <span class="mono">BM</span> (<span class="mono">32, 64, 128, 256</span>) &times; <span class="mono">4</span> choices of <span class="mono">BN</span> (<span class="mono">32, 64, 128, 256</span>) = <strong><span class="mono">16</span> tile-size configurations</strong> tested in the <span class="mono">4&times;4</span> heatmap.</li>
+          <li><strong><span class="mono">192 &times; 16 = 3,072</span> blocks</strong> = how many GPU thread blocks launch to cover matrix <span class="mono">Y</span> for <strong>one</strong> configuration (e.g., <span class="mono">64&times;64</span> at <span class="mono">M=1,024</span>: <span class="mono">(12,288/64) &times; (1,024/64)</span>).</li>
+          <li><strong><span class="mono">BK = 16</span></strong> = the fixed chunk width along <span class="mono">K</span> (coincidentally also 16).</li>
+        </ul>
+      </div>
+
+      <div class="grid-2">
+        <!-- Interactive 4x4 BM x BN Grid -->
+        <div class="box">
+          <div class="mat-label">
+            <span>All 16 Tiles for <span id="hm-patch-lbl" class="mono">8&times;8</span> Patches (Click a Cell)</span>
+            <span class="muted mono" style="font-size:11px;">Top: FMAs/HBM val &bull; Bottom: NT</span>
+          </div>
+          <div id="hm-mech" class="hm-grid"></div>
+        </div>
+
+        <!-- Plain-English Trade-off & Rules -->
+        <div class="stack">
+          <div class="box">
+            <div class="bold" style="color:var(--success); font-size:12px; margin-bottom:5px;">Why Bigger Tiles Win at Large M (1,024 &amp; 8,192)</div>
+            <ul class="tight muted">
+              <li><strong style="color:var(--foreground)">Far less global memory traffic:</strong> Each step copies <span class="mono">BM + BN</span> edges from HBM to do <span class="mono">BM &times; BN</span> math. Doubling tile sides halves HBM traffic (<span class="mono">64&times;64</span> = <span class="mono">32</span> FMAs/val; <span class="mono">128&times;128</span> = <span class="mono">64</span>; <span class="mono">128&times;256</span> = <span class="mono">85.3</span>).</li>
+              <li><strong style="color:var(--foreground)">Abundant blocks:</strong> At <span class="mono">M = 8,192</span>, even <span class="mono">128&times;256</span> launches <span class="mono">3,072</span> blocks (<span class="mono">23.3</span> blocks/SM), so all <span class="mono">132</span> SMs stay 100% full.</li>
+            </ul>
+          </div>
+
+          <div class="box">
+            <div class="bold" style="color:var(--warning); font-size:12px; margin-bottom:5px;">Why Smaller Tiles Win at Small M (128)</div>
+            <ul class="tight muted">
+              <li><strong style="color:var(--foreground)">Big tiles starve the 132 SMs:</strong> At <span class="mono">M = 128</span>, <span class="mono">128&times;128</span> cuts <span class="mono">Y</span> into only <strong>96 blocks</strong> &rarr; <strong>36 SMs sit completely idle</strong>!</li>
+              <li><strong style="color:var(--foreground)">Smaller tiles create enough blocks:</strong> <span class="mono">64&times;64</span> launches <strong>384 blocks</strong> (<span class="mono">2–3</span> per SM, <strong>0 idle SMs</strong>), beating <span class="mono">128&times;128</span> despite half the HBM reuse.</li>
+            </ul>
+          </div>
+
+          <div class="code-box" style="font-size:11.5px;">
+            <div class="muted bold">Which Cells Are Blank (&ldquo;-&rdquo;) in <span class="mono">plot.py</span> Heatmaps:</div>
+            <div>&bull; <span class="mono">4&times;4</span>: <span class="mono">128&times;256, 256&times;128, 256&times;256</span> rejected (<span class="nu">NT = 2048, 4096 &gt; 1024</span>).</div>
+            <div>&bull; <span class="mono">8&times;8</span>: <span class="mono">32&times;32</span> rejected (<span class="nu">NT = 16 &lt; 32</span>, less than 1 warp).</div>
+            <div>&bull; At <span class="mono">M = 128</span>: entire <span class="mono">BM = 256</span> row skipped (<span class="kw">128 % 256 != 0</span>).</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout stack" style="gap:4px;">
+        <div><strong>Q: Why does doubling tile sides halve HBM traffic (<span class="mono">64&times;64 = 32</span> &rarr; <span class="mono">128&times;128 = 64</span> FMAs/val)?</strong></div>
+        <ul class="tight">
+          <li><strong>Area vs. perimeter:</strong> Per <span class="mono">k</span>-step, an <span class="mono">S&times;S</span> block copies <span class="mono">S + S = 2S</span> values from HBM (2 edges) to do <span class="mono">S&sup2;</span> FMAs (area) &rarr; <span class="mono">S&sup2; / (2S) = S / 2</span> FMAs per fetched value.</li>
+          <li><strong>Doubling <span class="mono">64&times;64 &rarr; 128&times;128</span>:</strong> Each block does <strong><span class="mono">4&times;</span> more math</strong> (<span class="mono">4,096 &rarr; 16,384</span>) while fetching only <strong><span class="mono">2&times;</span> more HBM values</strong> (<span class="mono">128 &rarr; 256</span>). Across the whole matrix, you launch <strong><span class="mono">4&times;</span> fewer blocks</strong> &times; <span class="mono">2&times;</span> fetches = <strong><span class="mono">1/2</span> total HBM traffic</strong>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: 11x12 SM GRID AT M=128 (10a) ================= -->
+    <section id="panel-sm128" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>2. Problem 10(a): The 132 H100 SMs (<span class="mono">11 &times; 12</span> Grid) at <span class="mono">M = 128</span> (<span class="mono">8&times;8</span> Patches)</h2>
+          <p>Each box is 1 SM showing how many blocks it <strong>starts with</strong> in Wave 1 (capped by <span class="mono">blk/SM</span>). Red <span class="mono">0</span> = idle SM.</p>
+        </div>
+        <div class="controls-row">
+          <div class="ctrl-box">
+            <label for="blksm-64" class="muted"><span class="mono">64&times;64</span> <span class="mono">blk/SM</span> cap:</label>
+            <input id="blksm-64" type="range" min="1" max="8" value="8" />
+            <span id="blksm-64-val" class="mono bold">8</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <!-- 128x128 tile at M=128 -->
+        <div class="box stack">
+          <div class="mat-label" style="margin-bottom:0;">
+            <span><strong>128&times;128 Tile</strong> (<span class="mono">8&times;8</span>, <span class="mono">NT=256</span>) &rarr; <span class="mono">96</span> Blocks Total</span>
+            <span class="badge err-tint">36 SMs IDLE (27.3% lost)</span>
+          </div>
+          <div id="smgrid-128" class="sm-grid"></div>
+          <div class="code-box" style="font-size:11.5px;">
+            <div>Grid = <span class="mono">(12,288 / 128) &times; (128 / 128) = 96 &times; 1 = </span><span class="nu">96 blocks</span></div>
+            <div><span class="hl">96 SMs</span> start with <span class="mono">1</span> block &bull; <span style="color:var(--error); font-weight:700;">36 SMs</span> start with <span class="mono">0</span> (idle!)</div>
+            <div class="muted">Even if <span class="mono">blk/SM = 2</span>, no SM gets a 2nd block because 96 &lt; 132.</div>
+          </div>
+        </div>
+
+        <!-- 64x64 tile at M=128 -->
+        <div class="box stack">
+          <div class="mat-label" style="margin-bottom:0;">
+            <span><strong>64&times;64 Tile</strong> (<span class="mono">8&times;8</span>, <span class="mono">NT=64</span>) &rarr; <span class="mono">384</span> Blocks Total</span>
+            <span id="badge-64-idle" class="badge ok-tint">0 SMs IDLE (100% active)</span>
+          </div>
+          <div id="smgrid-64" class="sm-grid"></div>
+          <div id="desc-64" class="code-box" style="font-size:11.5px;"></div>
+        </div>
+      </div>
+
+      <div class="callout stack" style="gap:4px;">
+        <div><strong>Q: Why do 120 SMs get <span class="mono">3</span> blocks and 12 SMs get <span class="mono">2</span> blocks for <span class="mono">64&times;64</span> (<span class="mono">384</span> blocks)?</strong></div>
+        <ul class="tight">
+          <li><strong>Total blocks:</strong> <span class="mono">(12,288 / 64) &times; (128 / 64) = 192 &times; 2 = 384</span> blocks.</li>
+          <li><strong>Integer division across <span class="mono">132</span> SMs:</strong> <span class="mono">384 &divide; 132 = 2</span> remainder <strong><span class="mono">120</span></strong> (<span class="mono">132 &times; 2 = 264</span>, leftover <span class="mono">384 &minus; 264 = 120</span>).</li>
+          <li><strong>Result (when <span class="mono">blk/SM &ge; 3</span>):</strong> Every SM gets <span class="mono">2</span> blocks, and the <span class="mono">120</span> leftover blocks add a 3rd block to <span class="mono">120</span> SMs &rarr; <strong><span class="mono">120</span> SMs get <span class="mono">3</span></strong> (<span class="mono">360</span>) + <strong><span class="mono">12</span> SMs get <span class="mono">2</span></strong> (<span class="mono">24</span>) = <span class="mono">384</span> blocks, <strong><span class="mono">0</span> idle SMs</strong>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: HBM REUSE & WHY WINNER MOVES (10b & 10c) ================= -->
+    <section id="panel-reuse" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>3. Problem 10(b) &amp; 10(c): HBM Reuse Matrix &amp; Why the Winner Moves with <span class="mono">M</span></h2>
+          <p>At each <span class="mono">k</span>-step, a block copies <span class="mono">BM + BN</span> values from global memory and does <span class="mono">BM &times; BN</span> multiply-adds.</p>
+        </div>
+        <span class="badge c1-tint">FMAs / HBM Value = (BM &times; BN) / (BM + BN)</span>
+      </div>
+
+      <div class="grid-2">
+        <!-- 4x4 Reuse Table -->
+        <div class="box">
+          <div class="mat-label"><span>Exact Multiply-Adds per Global Value Copied (10b)</span></div>
+          <table>
+            <thead>
+              <tr><th>BM \ BN</th><th>32</th><th>64</th><th>128</th><th>256</th></tr>
+            </thead>
+            <tbody id="reuse-tbody"></tbody>
+          </table>
+          <div class="muted" style="font-size:11.5px; margin-top:7px;">
+            Symmetric: <span class="mono">BM&times;BN</span> and <span class="mono">BN&times;BM</span> have identical HBM reuse. Note <span class="mono">128&times;128</span> (<span class="mono">64.0</span>) has <strong>2&times;</strong> the HBM reuse of <span class="mono">64&times;64</span> (<span class="mono">32.0</span>) and <strong>4&times;</strong> that of <span class="mono">32&times;32</span> (<span class="mono">16.0</span>).
+          </div>
+        </div>
+
+        <!-- Grid Block Supply Table Across Shapes -->
+        <div class="box stack">
+          <div class="mat-label"><span>Grid Blocks vs 132 SMs Across Shapes (Why Winner Moves in 10c)</span></div>
+          <table>
+            <thead>
+              <tr><th>Tile (BM&times;BN)</th><th>FMAs/val</th><th>M=128 Blks</th><th>M=1,024 Blks</th><th>M=8,192 Blks</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>32&times;32</td><td>16.0</td><td>1,536 (11.6/SM)</td><td>12,288</td><td>98,304</td></tr>
+              <tr><td>64&times;64</td><td>32.0</td><td style="color:var(--success); font-weight:700;">384 (2.9/SM)</td><td>3,072 (23.3/SM)</td><td>24,576</td></tr>
+              <tr><td>64&times;128</td><td>42.7</td><td style="color:var(--success); font-weight:700;">192 (1.5/SM)</td><td>1,536 (11.6/SM)</td><td>12,288</td></tr>
+              <tr><td>128&times;64</td><td>42.7</td><td style="color:var(--success); font-weight:700;">192 (1.5/SM)</td><td>1,536 (11.6/SM)</td><td>12,288</td></tr>
+              <tr><td>128&times;128</td><td>64.0</td><td style="color:var(--error); font-weight:700;">96 (36 idle!)</td><td style="color:var(--chart-1); font-weight:700;">768 (5.8/SM)</td><td style="color:var(--chart-1); font-weight:700;">6,144 (46.5/SM)</td></tr>
+              <tr><td>128&times;256</td><td>85.3</td><td style="color:var(--error);">48 (84 idle!)</td><td>384 (2.9/SM)</td><td style="color:var(--chart-1); font-weight:700;">3,072 (23.3/SM)</td></tr>
+              <tr><td>256&times;128</td><td>85.3</td><td class="muted">skipped</td><td>384 (2.9/SM)</td><td style="color:var(--chart-1); font-weight:700;">3,072 (23.3/SM)</td></tr>
+            </tbody>
+          </table>
+          <div class="callout" style="font-size:11.5px;">
+            <strong>Why the winner moves:</strong> At <span class="mono">M=128</span>, tiles &ge; <span class="mono">128&times;128</span> leave 36–84 SMs idle, so <span class="mono">64&times;64 / 64&times;128 / 128&times;64</span> win. At <span class="mono">M=1,024</span> &amp; <span class="mono">8,192</span>, every tile fills all 132 SMs, so HBM reuse (<span class="mono">10b</span>) takes over and larger tiles (<span class="mono">128&times;128 / 128&times;256 / 256&times;128</span>) win.
+          </div>
+        </div>
+      </div>
+
+      <div class="callout stack" style="gap:4px;">
+        <div><strong>Q: Why does <span class="mono">128&times;128</span> (<span class="mono">64.0</span>) have <span class="mono">2&times;</span> the HBM reuse of <span class="mono">64&times;64</span> (<span class="mono">32.0</span>) and <span class="mono">4&times;</span> that of <span class="mono">32&times;32</span> (<span class="mono">16.0</span>)?</strong></div>
+        <ul class="tight">
+          <li><strong>Formula:</strong> <span class="mono">FMAs / HBM value = (BM &times; BN) / (BM + BN)</span> = multiply-adds done per single number copied from HBM.</li>
+          <li><strong>Numbers:</strong> <span class="mono">32&times;32</span> &rarr; <span class="mono">1,024 / 64 = 16.0</span>; <span class="mono">64&times;64</span> &rarr; <span class="mono">4,096 / 128 = 32.0</span> (<span class="mono">2&times;</span>); <span class="mono">128&times;128</span> &rarr; <span class="mono">16,384 / 256 = 64.0</span> (<span class="mono">2&times;</span> of <span class="mono">64&times;64</span>, <span class="mono">4&times;</span> of <span class="mono">32&times;32</span>).</li>
+          <li><strong>Meaning:</strong> Each fetched value is reused across <span class="mono">64</span> FMAs instead of <span class="mono">32</span> or <span class="mono">16</span>, so <span class="mono">128&times;128</span> moves <strong><span class="mono">2&times;</span> less HBM data</strong> than <span class="mono">64&times;64</span> and <strong><span class="mono">4&times;</span> less</strong> than <span class="mono">32&times;32</span>.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: THE DISASTER CONFIG (10d) ================= -->
+    <section id="panel-disaster" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>4. Problem 10(d): The Disaster Configuration at <span class="mono">M = 1,024</span> and <span class="mono">8,192</span></h2>
+          <p>Why <span class="mono">k6_256x256_bk16_8x8</span> compiles and runs legally, yet collapses in speed.</p>
+        </div>
+        <span class="badge err-tint">k6_256x256_bk16_8x8 &bull; NT = 1,024 &bull; 64 Regs/Thread Cap</span>
+      </div>
+
+      <div class="grid-2">
+        <!-- Exact Math Breakdown -->
+        <div class="box stack">
+          <div class="bold" style="color:var(--error); font-size:12.5px;">Exact Arithmetic: Why the SM Can Only Give 64 Registers per Thread</div>
+          <div class="code-box">
+            <div>1. <span class="hl">Threads/block (NT)</span> = <span class="mono">(256/8) &times; (256/8) = 32 &times; 32 = </span><span class="nu">1,024 threads</span></div>
+            <div>2. <span class="ty">SM register file</span> = <span class="mono">65,536</span> registers total (Table 1)</div>
+            <div>3. <span style="color:var(--error); font-weight:700;">Max regs / thread</span> = <span class="mono">65,536 / 1,024 = </span><span style="color:var(--error); font-weight:700;">64 regs/thread!</span></div>
+            <div>4. <span class="kw">Patch needs (8&times;8)</span> = <span class="mono">acc[64] + regA[8] + regB[8] = </span><span class="nu">80 floats</span> <span class="muted">(+ pointers/loop &approx; 110–128)</span></div>
+          </div>
+
+          <!-- Visual Bar: 80+ needed vs 64 cap -->
+          <div>
+            <div class="mat-label" style="font-size:11.5px;">
+              <span>Regs Needed per Thread (~110) vs SM Cap at <span class="mono">NT=1,024</span> (<strong>64</strong>)</span>
+              <span class="badge err-tint">Red Wall = 64 regs/thread!</span>
+            </div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:50%; background:#6366f1;" title="acc[64]"></div>
+              <div class="bar-fill" style="width:12.5%; background:#38bdf8;" title="regA[8]+regB[8]"></div>
+              <div class="bar-fill" style="width:23.5%; background:#fbbf24;" title="compiler overhead (~30)"></div>
+              <div class="wall-line" style="left:50%;" title="64-register limit from 65,536 / 1,024"></div>
+            </div>
+            <div class="muted" style="font-size:11px; margin-top:4px;">
+              Even <span class="mono">acc[64]</span> alone fills 100% of the 64-register limit&mdash;leaving <strong>0 registers</strong> for <span class="mono">regA[8]</span>, <span class="mono">regB[8]</span>, pointers, or loop indices!
+            </div>
+          </div>
+        </div>
+
+        <!-- Plain-English Explanation + Why Only at M=1024 & 8192 -->
+        <div class="stack">
+          <div class="callout-err stack" style="gap:6px;">
+            <div class="bold" style="color:var(--error);">In Simple Words (Locker Room Analogy):</div>
+            <ul class="tight">
+              <li>The room has <strong><span class="mono">65,536</span> lockers</strong>, and this single block brings <strong><span class="mono">1,024</span> workers</strong> all at once.</li>
+              <li>Dividing evenly gives each worker <strong>at most <span class="mono">64</span> lockers</strong> (<span class="mono">65,536 &divide; 1,024</span>), enforced by <span class="mono">__launch_bounds__(1024)</span>.</li>
+              <li>Each worker needs <strong><span class="mono">80+</span> lockers</strong> (<span class="mono">64</span> running sums + <span class="mono">16</span> inputs + pointers). Every extra number spills out to <strong>slow local memory</strong> (<span class="mono">spill &gt; 0</span>) on every single math step!</li>
+            </ul>
+          </div>
+
+          <div class="box" style="font-size:12px;">
+            <strong>Why only at <span class="mono">M = 1,024</span> and <span class="mono">8,192</span> (not <span class="mono">M = 128</span>)?</strong>
+            <div class="muted" style="margin-top:4px;">
+              Because <span class="mono">BM = 256</span> does not divide <span class="mono">M = 128</span> (<span class="mono">128 % 256 != 0</span>), so <span class="mono">a2.py</span> skips the entire <span class="mono">BM = 256</span> row at <span class="mono">M = 128</span>.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: SOLVE ORDER ================= -->
+    <section id="panel-plan" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>5. Step-by-Step Plan to Solve Problem 10 (7 Points)</h2>
+          <p>Do <strong>10(a) by hand</strong> and compute <strong>10(b)</strong>, then run <span class="mono">--knob tile</span> for 10(c) &amp; 10(d).</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">10(a) &mdash; Two 11&times;12 SM Grids at M = 128</span>
+            <span class="badge warn-tint">2 pts &bull; &#9997; By hand</span>
+          </div>
+          <ul class="tight muted">
+            <li>Draw 132 boxes (<span class="mono">11&times;12</span>) twice for <span class="mono">M=128</span> (<span class="mono">8&times;8</span> patches): once for <span class="mono">128&times;128</span> (<span class="mono">96</span> blocks &rarr; <span class="mono">36</span> idle) and once for <span class="mono">64&times;64</span> (<span class="mono">384</span> blocks &rarr; <span class="mono">0</span> idle).</li>
+            <li>Write Wave-1 blocks per SM in each box using the harness's <span class="mono">blk/SM</span> column.</li>
+          </ul>
+        </div>
+
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">10(b) &mdash; Multiply-Adds per Global Value</span>
+            <span class="badge c1-tint">1 pt &bull; Arithmetic</span>
+          </div>
+          <ul class="tight muted">
+            <li>Compute <span class="mono">(BM &times; BN) / (BM + BN)</span> for all tile sizes from <span class="mono">32&times;32</span> (<span class="mono">16.0</span>) to <span class="mono">256&times;256</span> (<span class="mono">128.0</span>).</li>
+          </ul>
+        </div>
+
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">10(c) &mdash; Run Sweep &amp; Explain Moving Winner</span>
+            <span class="badge ok-tint">3 pts &bull; Modal H100</span>
+          </div>
+          <ul class="tight muted">
+            <li>Run <span class="mono">modal run a2.py::sweep --knob tile</span> and <span class="mono">python plot.py</span> &rarr; <span class="mono">sweep_tile_4x4.png</span> &amp; <span class="mono">sweep_tile_8x8.png</span>.</li>
+            <li>Name the winning tile at <span class="mono">M = 128, 1,024, 8,192</span> and explain why it moves using 10(a)'s SM utilization and 10(b)'s HBM reuse.</li>
+          </ul>
+        </div>
+
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">10(d) &mdash; The Disaster Configuration</span>
+            <span class="badge err-tint">1 pt &bull; Register Math</span>
+          </div>
+          <ul class="tight muted">
+            <li>Identify <span class="mono">k6_256x256_bk16_8x8</span>: <span class="mono">NT = 1,024</span> threads &rarr; <span class="mono">65,536 / 1,024 = 64</span> regs/thread cap &lt; <span class="mono">80+</span> needed &rarr; massive register spilling.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const SIZES = [32, 64, 128, 256];
+    const BK = 16, N_DIM = 12288;
+
+    const state = {
+      p: 8,
+      bm: 128,
+      bn: 128,
+      m: 128,
+      blksm64: 8,
+      tab: "mech"
+    };
+
+    function tileInfo(bm, bn, p, m) {
+      const nt = (bm / p) * (bn / p);
+      const warps = nt / 32;
+      const smemBytes = 4 * BK * (bm + bn);
+      const reuse = (bm * bn) / (bm + bn);
+      const minFloats = p * p + 2 * p; // 24 for 4x4, 80 for 8x8
+      let rejected = null;
+      if (nt < 32 || nt > 1024 || nt % 32 !== 0) rejected = `threads (NT=${nt})`;
+      const skippedM = !rejected && (m % bm !== 0);
+      const blocks = skippedM ? 0 : (N_DIM / bn) * (m / bm);
+      const maxRegPerThread = nt > 0 ? Math.min(255, Math.floor(65536 / nt)) : 0;
+      const disaster = !rejected && (maxRegPerThread < minFloats);
+      return { bm, bn, p, nt, warps, smemBytes, reuse, minFloats, rejected, skippedM, blocks, maxRegPerThread, disaster };
+    }
+
+    function renderControls() {
+      document.querySelectorAll('.p-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.p) === state.p));
+      document.querySelectorAll('.bm-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.bm) === state.bm));
+      document.querySelectorAll('.bn-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.bn) === state.bn));
+      document.querySelectorAll('.m-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.m) === state.m));
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
+      document.querySelectorAll('.tab-panel').forEach(el => el.classList.toggle('hidden', el.id !== `panel-${state.tab}`));
+    }
+
+    function renderStats() {
+      const info = tileInfo(state.bm, state.bn, state.p, state.m);
+      document.getElementById('st-mlbl').textContent = `M=${state.m.toLocaleString()}`;
+      document.getElementById('st-reuse').textContent = `${info.reuse.toFixed(1)} FMAs / value`;
+      document.getElementById('st-reuse-sub').textContent = `${(info.bm * info.bn).toLocaleString()} FMAs / ${info.bm + info.bn} copied`;
+
+      const banner = document.getElementById('status-banner');
+      if (info.rejected) {
+        document.getElementById('st-blks').textContent = `Not compiled`;
+        document.getElementById('st-blks-sub').textContent = `Breaks ${info.rejected}`;
+        document.getElementById('st-nt').textContent = `Invalid (${info.nt})`;
+        document.getElementById('st-nt-sub').textContent = `Requires 32 ≤ NT ≤ 1,024`;
+        document.getElementById('st-regcap').textContent = `—`;
+        document.getElementById('st-regcap-sub').textContent = `Rejected by a2.py`;
+        banner.className = 'callout-err';
+        banner.innerHTML = `<strong>Rejected by <code>a2.py</code>:</strong> <code>k6_${info.bm}x${info.bn}_bk16_${info.p}x${info.p}</code> breaks rule <code>${info.rejected}</code> (appears as <code>-</code> in heatmap).`;
+        return;
+      }
+
+      if (info.skippedM) {
+        document.getElementById('st-blks').textContent = `Skipped @ M=${state.m}`;
+        document.getElementById('st-blks-sub').textContent = `${state.m} % ${info.bm} != 0`;
+      } else {
+        const idle = Math.max(0, 132 - info.blocks);
+        document.getElementById('st-blks').textContent = `${info.blocks.toLocaleString()} blocks`;
+        document.getElementById('st-blks-sub').textContent = idle > 0
+          ? `${N_DIM/info.bn}×${state.m/info.bm} • ${idle} of 132 SMs IDLE!`
+          : `${N_DIM/info.bn}×${state.m/info.bm} • ${(info.blocks/132).toFixed(1)} blks/SM (0 idle)`;
+      }
+
+      document.getElementById('st-nt').textContent = `${info.nt} threads (${info.warps} warps)`;
+      document.getElementById('st-nt-sub').textContent = `${info.bm/info.p}×${info.bn/info.p} patches • ${info.smemBytes/1024} KB SMEM`;
+
+      const regEl = document.getElementById('st-regcap');
+      regEl.textContent = `${info.maxRegPerThread} regs max (${info.minFloats} min)`;
+      regEl.style.color = info.disaster ? 'var(--error)' : 'var(--foreground)';
+      document.getElementById('st-regcap-sub').textContent = info.disaster
+        ? `64 < 80 floats → CATASTROPHIC SPILL!`
+        : `65,536 / ${info.nt} = ${Math.floor(65536/info.nt)} (capped at 255)`;
+
+      if (info.disaster) {
+        banner.className = 'callout-err';
+        banner.innerHTML = `<strong>DISASTER CONFIG (10d):</strong> <code>k6_256x256_bk16_8x8</code> has <code>NT = 1,024</code> threads, so an SM gives at most <strong><code>65,536 / 1,024 = 64</code> regs/thread</strong>—less than the <code>80</code> floats (<code>acc[64]+regA[8]+regB[8]</code>) needed! Massive local-memory spilling.${info.skippedM ? ' (Skipped at M=128 because 128 % 256 != 0.)' : ''}`;
+      } else if (info.skippedM) {
+        banner.className = 'callout-warn';
+        banner.innerHTML = `<strong>Skipped at M = ${state.m}:</strong> <code>BM = ${info.bm}</code> does not divide <code>M = ${state.m}</code> (appears as <code>-</code> in the M=${state.m} heatmap).`;
+      } else {
+        banner.className = 'callout-err hidden';
+      }
+    }
+
+    function renderMechGrid() {
+      document.getElementById('mech-badge').textContent = `k6_${state.bm}x${state.bn}_bk16_${state.p}x${state.p}`;
+      document.getElementById('hm-patch-lbl').textContent = `${state.p}×${state.p}`;
+
+      let html = `<div class="hm-hdr">BM\\BN</div>` + SIZES.map(bn => `<div class="hm-hdr">${bn}</div>`).join('');
+      for (const bm of SIZES) {
+        html += `<div class="hm-hdr">${bm}</div>`;
+        for (const bn of SIZES) {
+          const info = tileInfo(bm, bn, state.p, state.m);
+          const sel = bm === state.bm && bn === state.bn ? 'selected' : '';
+          let cls = 'hm-cell ' + sel;
+          let bg = '';
+          if (info.rejected) {
+            cls += ' rejected';
+          } else if (info.disaster) {
+            cls += ' disaster';
+          } else if (info.skippedM) {
+            cls += ' rejected';
+          } else {
+            const ratio = Math.min(1, info.reuse / 90);
+            bg = `background: rgba(52, 211, 153, ${(0.08 + ratio * 0.24).toFixed(2)});`;
+          }
+          const topTxt = info.rejected ? '—' : (info.disaster ? 'SPILL!' : `${info.reuse.toFixed(1)}`);
+          const subTxt = info.rejected
+            ? `NT=${info.nt}`
+            : (info.skippedM ? `skip M=${state.m}` : `NT=${info.nt}`);
+          html += `<div class="${cls}" style="${bg}" data-cbm="${bm}" data-cbn="${bn}">
+            <div class="hm-main">${topTxt}</div>
+            <div class="hm-sub">${subTxt}</div>
+          </div>`;
+        }
+      }
+      const el = document.getElementById('hm-mech');
+      el.innerHTML = html;
+      el.querySelectorAll('.hm-cell').forEach(cell => {
+        cell.addEventListener('click', () => {
+          state.bm = Number(cell.dataset.cbm);
+          state.bn = Number(cell.dataset.cbn);
+          updateAll();
+        });
+      });
+    }
+
+    function renderSM128() {
+      // 128x128 tile at M=128: 96 blocks across 132 SMs
+      let h128 = '';
+      for (let i = 0; i < 132; i++) {
+        const b = i < 96 ? 1 : 0;
+        h128 += `<div class="sm-cell ${b ? 'sm-1' : 'sm-idle'}">${b}</div>`;
+      }
+      document.getElementById('smgrid-128').innerHTML = h128;
+
+      // 64x64 tile at M=128: 384 blocks across 132 SMs, Wave 1 capped by blk/SM
+      const cap = state.blksm64;
+      document.getElementById('blksm-64-val').textContent = cap;
+      const total = 384;
+      const wave1Total = Math.min(total, 132 * cap);
+      const base = Math.floor(wave1Total / 132);
+      const extra = wave1Total % 132;
+
+      let h64 = '';
+      for (let i = 0; i < 132; i++) {
+        const b = base + (i < extra ? 1 : 0);
+        const cls = b === 0 ? 'sm-idle' : (b === 1 ? 'sm-1' : (b === 2 ? 'sm-2' : 'sm-3'));
+        h64 += `<div class="sm-cell ${cls}">${b}</div>`;
+      }
+      document.getElementById('smgrid-64').innerHTML = h64;
+
+      const rem = total - wave1Total;
+      const desc = rem === 0
+        ? `<div>Grid = <span class="mono">(12,288 / 64) &times; (128 / 64) = 192 &times; 2 = </span><span class="hl">384 blocks</span></div>
+           <div>Wave 1 launches ALL 384 blocks: <span class="hl">${extra} SMs</span> start with <span class="mono">${base + 1}</span> blocks, <span class="ty">${132 - extra} SMs</span> start with <span class="mono">${base}</span> blocks.</div>
+           <div class="muted">Idle SMs = <strong>0</strong> (all 132 SMs busy immediately!).</div>`
+        : `<div>Grid = <span class="mono">384 blocks</span> &bull; Capped at <span class="mono">blk/SM = ${cap}</span>:</div>
+           <div>Wave 1 launches <span class="hl">${wave1Total} blocks</span> (<span class="mono">${cap}</span> on every SM, <strong>0 idle</strong>); <span class="nu">${rem} blocks</span> wait for Wave 2.</div>`;
+      document.getElementById('desc-64').innerHTML = desc;
+    }
+
+    function renderReuseTable() {
+      const tbody = document.getElementById('reuse-tbody');
+      tbody.innerHTML = SIZES.map(bm => {
+        const cells = SIZES.map(bn => {
+          const val = (bm * bn) / (bm + bn);
+          const isSel = bm === state.bm && bn === state.bn;
+          const style = isSel ? 'background:rgba(99,102,241,0.28); font-weight:700; color:var(--foreground);' : '';
+          return `<td style="${style}">${val % 1 === 0 ? val.toFixed(1) : val.toFixed(2)}</td>`;
+        }).join('');
+        return `<tr><td><strong>${bm}</strong></td>${cells}</tr>`;
+      }).join('');
+    }
+
+    function updateAll() {
+      renderControls();
+      renderStats();
+      renderMechGrid();
+      renderSM128();
+      renderReuseTable();
+    }
+
+    document.querySelectorAll('.p-btn').forEach(b => b.addEventListener('click', () => { state.p = Number(b.dataset.p); updateAll(); }));
+    document.querySelectorAll('.bm-btn').forEach(b => b.addEventListener('click', () => { state.bm = Number(b.dataset.bm); updateAll(); }));
+    document.querySelectorAll('.bn-btn').forEach(b => b.addEventListener('click', () => { state.bn = Number(b.dataset.bn); updateAll(); }));
+    document.querySelectorAll('.m-btn').forEach(b => b.addEventListener('click', () => { state.m = Number(b.dataset.m); updateAll(); }));
+    document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => { state.tab = b.dataset.tab; renderControls(); }));
+    document.getElementById('blksm-64').addEventListener('input', e => { state.blksm64 = Number(e.target.value); renderSM128(); });
+
+    updateAll();
+  </script>
+</body>
+</html>
