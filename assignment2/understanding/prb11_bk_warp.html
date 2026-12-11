@@ -1,0 +1,990 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Problem 11 (bk &amp; warp) — Chunk Depth &amp; Warp Tile Visualizer</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --card-border: #2c3b52;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --chart-3: #34d399;
+      --chart-4: #fbbf24;
+      --chart-5: #fb7185;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 16px 40px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 13.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted-foreground); }
+    .bold { font-weight: 700; }
+    .container { max-width: 1140px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .hidden { display: none !important; }
+
+    /* Header */
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .header h1 { margin: 0 0 2px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .controls-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+    .ctrl-box {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 8px; padding: 5px 8px;
+    }
+
+    /* Buttons & Tabs */
+    .pill-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--content); color: var(--foreground);
+      font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 130ms ease; white-space: nowrap;
+    }
+    .pill-btn:hover { border-color: var(--primary); }
+    .pill-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .pill-btn.rejected { border-color: rgba(248, 113, 113, 0.5); color: var(--error); }
+    .pill-btn.rejected.active { background: var(--error); border-color: var(--error); color: #0f172a; }
+    .pill-btn.mono { font-family: var(--mono); }
+
+    .tabs { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; white-space: nowrap; }
+    .tab-btn {
+      padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      font-family: var(--font); transition: all 130ms ease; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--foreground); border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+    /* Stats Strip */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 12px;
+    }
+    .stat-val { font-family: var(--mono); font-weight: 700; font-size: 14px; margin-top: 2px; }
+    .stat-sub { font-family: var(--mono); font-size: 11px; color: var(--muted-foreground); margin-top: 2px; }
+
+    /* Cards & Boxes */
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+    .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 11px; overflow-x: auto;
+    }
+    .code-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 12px; font-family: var(--mono); font-size: 12px;
+      line-height: 1.55; overflow-x: auto;
+    }
+
+    /* Layouts */
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; align-items: start; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 10px; align-items: start; }
+    .stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+    .mat-label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; font-weight: 600; margin-bottom: 6px; gap: 8px; flex-wrap: wrap;
+    }
+
+    /* Badges & Callouts */
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 5px;
+      font-size: 11px; font-family: var(--mono); font-weight: 600; border: 1px solid var(--border);
+    }
+    .accent-tint { background: rgba(99, 102, 241, 0.28); border-color: var(--primary); color: var(--foreground); }
+    .c1-tint { background: rgba(56, 189, 248, 0.2); border-color: var(--chart-1); color: var(--foreground); }
+    .c2-tint { background: rgba(167, 139, 250, 0.22); border-color: var(--chart-2); color: var(--foreground); }
+    .ok-tint { background: rgba(52, 211, 153, 0.2); border-color: var(--success); color: var(--success); }
+    .warn-tint { background: rgba(251, 191, 36, 0.18); border-color: var(--warning); color: var(--warning); }
+    .err-tint { background: rgba(248, 113, 113, 0.2); border-color: var(--error); color: var(--error); }
+
+    .callout {
+      background: rgba(99, 102, 241, 0.11); border: 1px solid rgba(99, 102, 241, 0.35);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+    .callout-warn {
+      background: rgba(251, 191, 36, 0.09); border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+    .callout-err {
+      background: rgba(248, 113, 113, 0.12); border: 1px solid rgba(248, 113, 113, 0.42);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th { color: var(--muted-foreground); font-weight: 600; background: rgba(15, 23, 42, 0.45); }
+    th:first-child, td:first-child { text-align: left; }
+    tr:last-child td { border-bottom: none; }
+    tr.row-active { background: rgba(99, 102, 241, 0.24); font-weight: 700; }
+    tr.row-rej { opacity: 0.55; color: var(--error); }
+    tr.row-click { cursor: pointer; }
+    tr.row-click:hover { background: rgba(99, 102, 241, 0.12); }
+
+    /* 32 SMEM Banks Grid */
+    .bank-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+    @media (min-width: 900px) { .bank-grid { grid-template-columns: repeat(16, minmax(0, 1fr)); } }
+    .bank-cell {
+      border-radius: 6px; border: 1px solid var(--border); padding: 5px 4px;
+      background: var(--card); font-family: var(--mono); text-align: center;
+      display: flex; flex-direction: column; gap: 2px;
+    }
+    .bank-0 { opacity: 0.38; }
+    .bank-1 { background: rgba(52, 211, 153, 0.22); border-color: var(--success); }
+    .bank-2 { background: rgba(56, 189, 248, 0.22); border-color: var(--chart-1); }
+    .bank-4 { background: rgba(251, 191, 36, 0.22); border-color: var(--warning); }
+    .bank-hi { background: rgba(248, 113, 113, 0.28); border-color: var(--error); }
+    .bank-sel { box-shadow: 0 0 0 2px var(--primary); transform: scale(1.04); }
+
+    /* Step-by-step Unflatten & Transpose Visualizer */
+    .pkt-grid { display: grid; gap: 4px; align-items: center; }
+    .pkt-hdr { font-family: var(--mono); font-size: 10px; color: var(--muted-foreground); text-align: center; }
+    .pkt-cell {
+      border-radius: 5px; border: 1px solid var(--border); padding: 5px 4px;
+      background: var(--card); font-family: var(--mono); font-size: 10.5px; text-align: center;
+      cursor: pointer; transition: all 120ms ease; line-height: 1.25;
+    }
+    .pkt-cell:hover { border-color: var(--primary); }
+    .pkt-row-peer { background: rgba(251, 191, 36, 0.14); border-color: rgba(251, 191, 36, 0.55); color: var(--foreground); }
+    .pkt-active { background: rgba(52, 211, 153, 0.28); border-color: var(--success); color: var(--foreground); font-weight: 700; box-shadow: 0 0 0 1.5px var(--success); }
+    .as-grid { display: grid; grid-template-columns: 54px repeat(4, 1fr); gap: 3px; align-items: center; }
+    .as-cell {
+      border-radius: 4px; border: 1px solid var(--border); padding: 3px 4px;
+      background: var(--card); font-family: var(--mono); font-size: 10px; text-align: center;
+      color: var(--muted-foreground);
+    }
+    .as-peer { background: rgba(251, 191, 36, 0.14); border-color: rgba(251, 191, 36, 0.5); color: var(--foreground); }
+    .as-write { background: rgba(56, 189, 248, 0.26); border-color: var(--chart-1); color: var(--foreground); font-weight: 700; }
+    .as-first { background: rgba(248, 113, 113, 0.30); border-color: var(--error); color: var(--foreground); font-weight: 700; }
+
+    .kw { color: #c084fc; }
+    .ty { color: #38bdf8; }
+    .nu { color: #fbbf24; }
+    .hl { color: #34d399; font-weight: 700; }
+    ul.tight { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header & Global Controls -->
+    <header class="header">
+      <div>
+        <h1>Problem 11 (<span class="mono">bk</span> &amp; <span class="mono">warp</span>): Chunk Depth &amp; the Warp's Tile</h1>
+        <p><strong>11(a):</strong> Kernel 6 (<span class="mono">BK = 4..64</span>) &bull; <strong>11(b):</strong> Kernel 7 (<span class="mono">128&times;128, BK=16, 8&times;4</span>, 10 warp-tile shapes)</p>
+      </div>
+      <div class="controls-row">
+        <div class="ctrl-box">
+          <span class="muted">11(a) Tile:</span>
+          <button data-tile="64" class="pill-btn tile-btn mono active">64&times;64 (4&times;4)</button>
+          <button data-tile="128" class="pill-btn tile-btn mono">128&times;128 (8&times;8)</button>
+        </div>
+        <div class="ctrl-box">
+          <span class="muted">BK:</span>
+          <button data-bk="4" class="pill-btn bk-btn mono">4</button>
+          <button data-bk="8" class="pill-btn bk-btn mono">8</button>
+          <button data-bk="16" class="pill-btn bk-btn mono active">16</button>
+          <button data-bk="32" class="pill-btn bk-btn mono">32</button>
+          <button data-bk="64" class="pill-btn bk-btn mono">64</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Permanent Hardware Reference Banner -->
+    <section class="callout stack" style="gap:7px;">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <strong>Two Knobs in Problem 11 &mdash; Chunk Depth (<span class="mono">BK</span>) and Warp Tile (<span class="mono">WM &times; WN</span>):</strong>
+        <span class="badge accent-tint">11(a) Barriers = 2&middot;(4,096/BK) &nbsp;|&nbsp; As-Store Conflict = (BK/4)-way &nbsp;|&nbsp; Static SMEM &le; 48 KB</span>
+      </div>
+      <div class="grid-4" style="gap:8px; font-size:11.5px;">
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--success)">11(a) Left Falls:</strong> Bigger <span class="mono">BK</span> cuts loop rounds (<span class="mono">4,096/BK</span>), cuts barriers (<span class="mono">2&times;</span> rounds), and fills copy crew.</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--error)">11(a) Right Rises:</strong> Transposed <span class="mono">As</span> store causes <strong><span class="mono">(BK/4)</span>-way SMEM bank conflicts</strong> (<span class="mono">16</span>-way at <span class="mono">BK=64</span>!).</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--warning)">11(a) 48 KB Wall:</strong> <span class="mono">128&times;128, BK=64</span> needs <span class="mono">64 KB</span> SMEM &gt; <span class="mono">48 KB</span> static limit &rarr; rejected!</div>
+        <div class="box" style="padding:7px 9px;"><strong style="color:var(--chart-1)">11(b) Warp Tile:</strong> Problem 5 counts perimeter (<span class="mono">WM+WN</span>), but on H100 <strong><span class="mono">regs</span> &amp; <span class="mono">blk/SM</span></strong> drive outliers!</div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button data-tab="bk" class="tab-btn active">1. 11(a) Core Mechanism: BK Trade-off</button>
+      <button data-tab="banks" class="tab-btn">2. 11(a) Live 32-Bank Conflict Map (Prob 4c)</button>
+      <button data-tab="warp" class="tab-btn">3. 11(b) 10 Warp-Tile Shapes (Perimeter vs Regs)</button>
+      <button data-tab="outliers" class="tab-btn">4. 11(b) Why Register Outliers Beat Perimeter</button>
+      <button data-tab="plan" class="tab-btn">5. Solve Order (11a &rarr; 11b)</button>
+    </nav>
+
+    <!-- Live Summary Strip (11a) -->
+    <section class="stats">
+      <div class="stat-card">
+        <div class="muted">Copy Rounds &amp; Barriers (<span class="mono">K=4,096</span>)</div>
+        <div id="st-rounds" class="stat-val">256 rounds (512 barriers)</div>
+        <div id="st-rounds-sub" class="stat-sub">2 __syncthreads() per chunk</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted"><span class="mono">As</span>-Transpose Bank Conflicts (Prob 4c)</div>
+        <div id="st-bank" class="stat-val">4-way conflict</div>
+        <div id="st-bank-sub" class="stat-sub">BK / 4 = 4 threads hit same bank</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Static SMEM / Block (<span class="mono">&le; 48 KB</span>)</div>
+        <div id="st-smem" class="stat-val">8 KB (valid)</div>
+        <div id="st-smem-sub" class="stat-sub">4 &times; BK &times; (BM + BN)</div>
+      </div>
+      <div class="stat-card">
+        <div class="muted">Copy Crew (<span class="mono">A_TOTAL_VECS</span> vs <span class="mono">NT=256</span>)</div>
+        <div id="st-crew" class="stat-val">256 float4 (100% active)</div>
+        <div id="st-crew-sub" class="stat-sub">1.00 float4 / thread per array</div>
+      </div>
+    </section>
+
+    <!-- 48 KB Rejection Alert -->
+    <div id="smem-banner" class="callout-err hidden">
+      <strong>NO <span class="mono">BK = 64</span> POINT IN <span class="mono">128&times;128</span>:</strong>
+      <span class="mono">SMEM = 4 &times; 64 &times; (128 + 128) = 65,536 bytes = 64 KB</span>, exceeding CUDA's <strong>48 KB (49,152 B)</strong> static <span class="mono">__shared__</span> limit per block (<span class="mono">a2.py</span> rejects with rule <span class="mono">"smem"</span>).
+    </div>
+
+    <!-- ================= TAB 1: 11(a) BK TRADE-OFF ================= -->
+    <section id="panel-bk" class="tab-panel card">
+      <div class="card-head">
+        <div>
+          <h2>1. Problem 11(a): Why <span class="mono">64&times;64 (4&times;4)</span> Falls Then Rises Across <span class="mono">BK = 4..64</span></h2>
+          <p>Click any row to inspect that <span class="mono">BK</span>. Notice <span class="mono">NT = 256</span> threads in both <span class="mono">64&times;64 (4&times;4)</span> and <span class="mono">128&times;128 (8&times;8)</span>.</p>
+        </div>
+        <span id="bk-cfg-badge" class="badge accent-tint">k6_64x64_bk16_4x4</span>
+      </div>
+
+      <div class="grid-2">
+        <!-- Analytic BK Table -->
+        <div class="box">
+          <table>
+            <thead>
+              <tr>
+                <th>BK</th>
+                <th>Rounds (K/BK)</th>
+                <th>Barriers (2&times;)</th>
+                <th>float4 / arr</th>
+                <th>As Conflict</th>
+                <th>SMEM/blk</th>
+              </tr>
+            </thead>
+            <tbody id="bk-tbody"></tbody>
+          </table>
+          <div class="muted" style="font-size:11.5px; margin-top:7px;">
+            <strong>Note:</strong> Total HBM bytes copied across <span class="mono">K = 4,096</span> is <strong>identical</strong> for every <span class="mono">BK</span> (<span class="mono">K &times; (BM+BN)</span> floats/block). Only loop overhead, copy-crew efficiency, SMEM size, and bank conflicts change!
+          </div>
+        </div>
+
+        <!-- Plain-English Falling vs Rising + 48 KB Rule -->
+        <div class="stack">
+          <div class="box">
+            <div class="bold" style="color:var(--success); font-size:12px; margin-bottom:5px;">Falling Side (<span class="mono">BK = 4 &rarr; 8 &rarr; 16</span>)</div>
+            <ul class="tight muted">
+              <li><strong style="color:var(--foreground)">Fewer rounds &amp; barriers:</strong> Going <span class="mono">BK = 4 &rarr; 16</span> cuts copy rounds <span class="mono">4&times;</span> (<span class="mono">1,024 &rarr; 256</span>) and <span class="mono">__syncthreads()</span> barriers <span class="mono">4&times;</span> (<span class="mono">2,048 &rarr; 512</span>).</li>
+              <li><strong style="color:var(--foreground)">Stops wasting copy workers:</strong> In <span class="mono">64&times;64 (NT=256)</span>, <span class="mono">BK=4</span> only has <span class="mono">64</span> <span class="mono">float4</span> packets (<strong>75% of threads idle</strong> during load!); <span class="mono">BK=16</span> has <span class="mono">256</span> packets (<strong>100% active</strong>).</li>
+            </ul>
+          </div>
+
+          <div class="box">
+            <div class="bold" style="color:var(--error); font-size:12px; margin-bottom:5px;">Rising Side (<span class="mono">BK = 16 &rarr; 32 &rarr; 64</span>) &mdash; Problem 4(c) Bank Conflicts</div>
+            <ul class="tight muted">
+              <li><strong style="color:var(--foreground)">Transposed <span class="mono">As</span> store collides on banks:</strong> Every <span class="mono">BK/4</span> consecutive threads write the same <span class="mono">a_row</span> down a column with stride <span class="mono">BM = 64</span> (<span class="mono">64 mod 32 = 0</span>), hitting the <strong>exact same bank</strong>!</li>
+              <li><strong style="color:var(--foreground)">Escalation:</strong> <span class="mono">BK=16</span> = <span class="mono">4</span>-way, <span class="mono">BK=32</span> = <span class="mono">8</span>-way, <span class="mono">BK=64</span> = <strong><span class="mono">16</span>-way bank conflict</strong> (plus <span class="mono">32 KB</span> SMEM cuts max <span class="mono">blk/SM</span> to <span class="mono">&lfloor;228/32&rfloor; = 7</span>).</li>
+            </ul>
+          </div>
+
+          <div class="callout-warn" style="font-size:11.5px;">
+            <strong>Why <span class="mono">128&times;128</span> has no <span class="mono">BK = 64</span> point:</strong>
+            <span class="mono">As[64][128]</span> (<span class="mono">32 KB</span>) + <span class="mono">Bs[64][128]</span> (<span class="mono">32 KB</span>) = <strong><span class="mono">64 KB</span></strong> &gt; CUDA's <strong><span class="mono">48 KB</span></strong> static <span class="mono">__shared__</span> limit per block.
+          </div>
+        </div>
+      </div>
+
+      <div class="callout stack" style="gap:5px;">
+        <div><strong>Q: In simple words, what do &ldquo;Falling Side (<span class="mono">BK = 4 &rarr; 16</span>)&rdquo; and &ldquo;Rising Side (<span class="mono">BK = 16 &rarr; 64</span>)&rdquo; mean?</strong></div>
+        <ul class="tight">
+          <li><strong>Graph y-axis = time</strong> (down = faster, up = slower).</li>
+          <li><strong>Falling side (<span class="mono">BK = 4 &rarr; 8 &rarr; 16</span>, gets faster):</strong> Moving <span class="mono">K = 4,096</span> in tiny trips of <span class="mono">BK = 4</span> takes <span class="mono">1,024</span> trips and <span class="mono">2,048</span> gate-waits (<span class="mono">__syncthreads()</span>), while 75% of the <span class="mono">256</span> workers stand idle (<span class="mono">64</span> loads). At <span class="mono">BK = 16</span>, trips &amp; waits drop <span class="mono">4&times;</span> (<span class="mono">256</span> trips, <span class="mono">512</span> waits) and all <span class="mono">256</span> workers stay busy.</li>
+          <li><strong>Rising side (<span class="mono">BK = 16 &rarr; 32 &rarr; 64</span>, gets slower):</strong> Shared memory has <strong><span class="mono">32</span> separate doors (banks)</strong>. Storing <span class="mono">A</span> sideways forces <strong><span class="mono">BK/4</span> workers through the exact same door</strong> in single file (<span class="mono">4</span> at <span class="mono">BK=16</span>, <span class="mono">8</span> at <span class="mono">BK=32</span>, <strong><span class="mono">16</span> into Door 0 &amp; <span class="mono">16</span> into Door 1</strong> at <span class="mono">BK=64</span> while Doors <span class="mono">2..31</span> sit empty). That traffic jam outweighs fewer trips.</li>
+        </ul>
+      </div>
+
+      <!-- In-Depth Q&A: 1,024 Trips / 2,048 Stops & 64 float4 vs 256 Workers -->
+      <div class="box stack" style="gap:10px;">
+        <div class="bold" style="color:var(--chart-1); font-size:12.5px;">Q: Deep Dive (<span class="mono">k6_64x64_bk4_4x4</span>) &mdash; Why <span class="mono">1,024</span> Trips, <span class="mono">2,048</span> Stops, and Only <span class="mono">64 float4</span> Loads for <span class="mono">256</span> Workers (75% Idle)?</div>
+
+        <div class="grid-2">
+          <div class="code-box" style="font-size:11.5px;">
+            <div class="bold" style="color:var(--foreground); margin-bottom:4px;">1. Why 1,024 Trips &amp; 2,048 Stops (<span class="mono">k6_vec.cu</span>)</div>
+            <pre style="margin:0;"><span class="kw">for</span> (<span class="ty">int</span> bk = <span class="nu">0</span>; bk &lt; <span class="nu">4096</span>; bk += <span class="nu">4</span>) {  <span class="muted">// 4096/4 = 1,024 trips</span>
+    <span class="muted">// Load As[4][64] &amp; Bs[4][64]</span>
+    __syncthreads();  <span class="muted">// STOP #1: wait for all loads</span>
+    <span class="muted">// Compute BK = 4 inner steps</span>
+    __syncthreads();  <span class="muted">// STOP #2: wait before overwriting SMEM</span>
+}</pre>
+            <div class="muted" style="margin-top:6px;">
+              <strong style="color:var(--foreground)">Barriers/block:</strong> <span class="mono">1,024 trips &times; 2 stops = 2,048</span> (<span class="mono">4&times;</span> fewer at <span class="mono">BK=16</span>: <span class="mono">512</span>).
+            </div>
+          </div>
+
+          <div class="code-box" style="font-size:11.5px;">
+            <div class="bold" style="color:var(--foreground); margin-bottom:4px;">2. Why Only 64 <span class="mono">float4</span> Loads for 256 Workers (75% Idle)</div>
+            <div>&bull; <span class="hl">NT</span> = <span class="mono">(64/4)&times;(64/4) = 256</span> threads (<span class="mono">t = 0..255</span>, 8 warps).</div>
+            <div>&bull; <span class="ty">A_TOTAL_VECS</span> = <span class="mono">(64 &times; 4) / 4 = 64</span> <span class="mono">float4</span> packets (same for <span class="mono">B</span>).</div>
+            <div>&bull; Loop: <span class="mono">for (idx = t; idx &lt; 64; idx += 256)</span>:</div>
+            <div style="padding-left:12px;">&ndash; <span class="hl">t = 0..63</span> (Warps 0–1): load <span class="mono">1 float4</span> of A &amp; B.</div>
+            <div style="padding-left:12px;">&ndash; <span style="color:var(--error); font-weight:700;">t = 64..255</span> (Warps 2–7, <strong>192 threads = 75%</strong>): skip both loops &amp; sit idle at <span class="mono">__syncthreads()</span>!</div>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>BK</th>
+              <th>Trips (K/BK)</th>
+              <th>Barriers (2&times;)</th>
+              <th>float4 Packets / Array</th>
+              <th>Active / 256 Threads</th>
+              <th>Idle During Copy</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>4</strong></td><td>1,024</td><td>2,048</td><td>64</td><td>64 (2 warps)</td><td style="color:var(--error); font-weight:700;">75% (6 warps idle)</td></tr>
+            <tr><td><strong>8</strong></td><td>512</td><td>1,024</td><td>128</td><td>128 (4 warps)</td><td style="color:var(--warning); font-weight:700;">50% (4 warps idle)</td></tr>
+            <tr><td><strong>16</strong></td><td>256</td><td>512</td><td>256</td><td>256 (8 warps)</td><td style="color:var(--success); font-weight:700;">0% (all 8 warps busy)</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ================= TAB 2: 32-BANK CONFLICT MAP (PROB 4c) ================= -->
+    <section id="panel-banks" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>2. Live 32-Bank Conflict Map: Warp 0's First Store to Transposed <span class="mono">As[BK][BM]</span> (Prob 4c)</h2>
+          <p>Switch <span class="mono">BK = 4, 8, 16, 32, 64</span> in the header and watch how many of Warp 0's 32 threads collide on each SMEM bank.</p>
+        </div>
+        <span id="bank-formula-badge" class="badge err-tint">4-way conflict (threads 0..3 &rarr; Bank 0)</span>
+      </div>
+
+      <div class="code-box" style="font-size:11.5px;">
+        <div><span class="hl">Thread i (0..31)</span>: <span class="mono">a_row = &lfloor;i / (BK/4)&rfloor;</span>, <span class="mono">a_col = (i mod (BK/4)) &times; 4</span></div>
+        <div><span class="ty">Word address of As[a_col][a_row]</span> = <span class="mono">a_col &times; BM + a_row</span></div>
+        <div><span class="nu">Bank</span> = <span class="mono">(a_col &times; BM + a_row) mod 32 = </span><strong><span class="mono">a_row mod 32</span></strong> <span class="muted">(because BM = 64 or 128 is a multiple of 32!)</span></div>
+      </div>
+
+      <!-- Step-by-Step Interactive Unflatten (1D t -> 2D float4 Packet) & Transpose Visualizer -->
+      <div class="box stack" style="gap:10px;">
+        <div class="mat-label" style="margin-bottom:0;">
+          <span><strong>Step-by-Step Trace:</strong> 1D Thread <span class="mono">t</span> &rarr; Read Row of Global <span class="mono">A</span> (<span class="mono">float4</span>) &rarr; Write Column of <span class="mono">As[BK][BM]</span></span>
+          <div class="controls-row">
+            <button id="t-prev" class="pill-btn mono">&larr; Prev t</button>
+            <span id="t-badge" class="badge ok-tint">t = 0</span>
+            <button id="t-next" class="pill-btn mono">Next t &rarr;</button>
+          </div>
+        </div>
+
+        <!-- 3-Step Formula Decoder for Selected Thread t -->
+        <div id="t-steps-box" class="code-box" style="font-size:11.5px;"></div>
+
+        <!-- Side-by-side: Global A (Read Row) -> Transposed As (Write Column) -->
+        <div class="grid-2">
+          <div class="stack" style="gap:6px;">
+            <div class="mat-label" style="margin-bottom:0;">
+              <span>Step 2: Read <strong style="color:var(--success)">Across Row</strong> of Global <span class="mono">A</span> (<span id="a-pkts-lbl" class="mono">W = 4</span> <span class="mono">float4</span> pkts/row)</span>
+              <span class="muted" style="font-size:11px;">Click any packet</span>
+            </div>
+            <div id="a-pkt-grid" class="pkt-grid"></div>
+            <div class="muted" style="font-size:11px;">
+              <span style="color:var(--success); font-weight:700;">Green</span> = selected thread <span class="mono">t</span> &bull; <span style="color:var(--warning); font-weight:700;">Amber</span> = same <span class="mono">a_row</span> peers (coalesced read in A, <strong>bank-conflict partners</strong> in As!).
+            </div>
+          </div>
+
+          <div class="stack" style="gap:6px;">
+            <div class="mat-label" style="margin-bottom:0;">
+              <span>Step 3: Write <strong style="color:var(--chart-1)">Down Column</strong> of Transposed <span class="mono">As[BK][BM]</span> (Cols 0..3)</span>
+              <span id="as-col-lbl" class="badge err-tint">col 0 &rarr; Bank 0</span>
+            </div>
+            <div id="as-trans-grid" class="as-grid"></div>
+            <div class="muted" style="font-size:11px;">
+              <span style="color:var(--error); font-weight:700;">Red</span> = 1st store (<span class="mono">tmp.x</span>) &bull; <span style="color:var(--chart-1); font-weight:700;">Blue</span> = <span class="mono">tmp.y,z,w</span> &bull; <span style="color:var(--warning); font-weight:700;">Amber</span> = other threads writing same column/bank!
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 32 Banks Grid -->
+      <div class="box stack">
+        <div class="mat-label" style="margin-bottom:0;">
+          <span>All 32 Shared Memory Banks (<span class="mono">Bank 0 .. Bank 31</span>) During 1st Store <span class="mono">As[a_col][a_row] = tmp.x</span></span>
+          <span id="bank-summary-lbl" class="muted mono" style="font-size:11px;">8 banks used &bull; 4 threads per bank</span>
+        </div>
+        <div id="bank-grid" class="bank-grid"></div>
+      </div>
+
+      <div class="callout" style="font-size:12px;">
+        <strong>Plain English:</strong> Shared memory has <strong>32 parallel checkout lanes (banks)</strong>. At <span class="mono">BK=4</span>, all 32 threads of a warp go to 32 different lanes (1 cycle). At <span class="mono">BK=64</span>, <strong>16 threads pile into Lane 0</strong> and <strong>16 threads pile into Lane 1</strong> while Lanes 2..31 sit empty&mdash;taking <strong>16 cycles</strong> for every store!
+      </div>
+
+      <!-- Worked Examples (t = 1 and t = 6 at 64x64, BK = 16) -->
+      <div class="grid-2">
+        <div class="box stack" style="gap:6px;">
+          <div class="mat-label" style="margin-bottom:0;">
+            <strong style="color:var(--success);">Worked Example 1: <span class="mono">t = 1</span> (<span class="mono">64&times;64, BK=16, W=4</span>)</strong>
+            <button data-demo-t="1" class="pill-btn demo-t-btn mono">Show t = 1</button>
+          </div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">Step 1 (Unflatten):</strong> <span class="mono">a_row = &lfloor;1/4&rfloor; = 0</span>, <span class="mono">pkt = 1%4 = 1</span>, <span class="mono">a_col = 1&times;4 = 4</span>.</li>
+            <li><strong style="color:var(--foreground)">Step 2 (Read Row 0 of A):</strong> Green box <span class="mono">t=1</span> reads <span class="mono">[4..7]</span>; amber peers <span class="mono">t=0,2,3</span> read <span class="mono">[0..3], [8..11], [12..15]</span> &rarr; <strong>coalesced</strong>.</li>
+            <li><strong style="color:var(--foreground)">Step 3 (Write Col 0 of As &rarr; Bank 0):</strong> Red 1st store <span class="mono">t1.x</span> at <span class="mono">As[4][0]</span> (<span class="mono">addr = 4&times;64+0 = 256</span>, <span class="mono">256%32 = <strong>B0</strong></span>); blue <span class="mono">t1.y,z,w</span> at <span class="mono">r=5,6,7</span>. Peers <span class="mono">t=0,2,3</span> also hit <span class="mono">B0</span> &rarr; <strong>4-way conflict (<span class="mono">4&times; L0..3</span>)</strong>.</li>
+          </ul>
+        </div>
+
+        <div class="box stack" style="gap:6px;">
+          <div class="mat-label" style="margin-bottom:0;">
+            <strong style="color:var(--chart-1);">Worked Example 2: <span class="mono">t = 6</span> (<span class="mono">64&times;64, BK=16, W=4</span>)</strong>
+            <button data-demo-t="6" class="pill-btn demo-t-btn mono">Show t = 6</button>
+          </div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">Step 1 (Unflatten):</strong> <span class="mono">a_row = &lfloor;6/4&rfloor; = 1</span>, <span class="mono">pkt = 6%4 = 2</span>, <span class="mono">a_col = 2&times;4 = 8</span>.</li>
+            <li><strong style="color:var(--foreground)">Step 2 (Read Row 1 of A):</strong> Green box <span class="mono">t=6</span> reads <span class="mono">[8..11]</span>; amber peers <span class="mono">t=4,5,7</span> read the rest of Row 1.</li>
+            <li><strong style="color:var(--foreground)">Step 3 (Write Col 1 of As &rarr; Bank 1):</strong> Red 1st store <span class="mono">t6.x</span> at <span class="mono">As[8][1]</span> (<span class="mono">addr = 8&times;64+1 = 513</span>, <span class="mono">513%32 = <strong>B1</strong></span>); blue <span class="mono">t6.y,z,w</span> at <span class="mono">r=9,10,11</span>. Peers <span class="mono">t=4,5,7</span> also hit <span class="mono">B1</span> &rarr; <strong>4-way conflict (<span class="mono">4&times; L4..7</span>)</strong>.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 3: 11(b) 10 WARP-TILE SHAPES ================= -->
+    <section id="panel-warp" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>3. Problem 11(b): Kernel 7's 10 Warp-Tile Shapes (<span class="mono">128&times;128, BK=16, 8&times;4</span> Patches)</h2>
+          <p>Compare Problem 5's <strong>unique SMEM values/step (<span class="mono">WM + WN</span>)</strong> against <strong>threads (<span class="mono">NT</span>)</strong> and <strong>minimum registers/thread</strong>.</p>
+        </div>
+        <span class="badge c1-tint">Each Sub-tile = 32 lanes &times; (8&times;4) = 1,024 outputs</span>
+      </div>
+
+      <!-- Visual: Why Warp Tiling Instead of Bigger Patch (Point 1 & Point 2) -->
+      <div class="grid-2">
+        <!-- Point 1 Visual: 16x16 breaks 255-reg wall -->
+        <div class="box stack" style="gap:8px;">
+          <div class="mat-label" style="margin-bottom:0;">
+            <strong style="color:var(--error);">1. Why Not Just Grow Patch to <span class="mono">16&times;16</span>? (255-Reg Wall)</strong>
+            <span class="badge err-tint">288 &gt; 255 &rarr; Spills!</span>
+          </div>
+          <svg viewBox="0 0 460 155" style="width:100%; height:auto;">
+            <!-- 255-reg wall line (scale: 0..320 -> x=72..432, so 255 is at 72 + 255/320*360 = 358.9) -->
+            <line x1="359" y1="16" x2="359" y2="128" stroke="#f87171" stroke-width="2" stroke-dasharray="4 3"/>
+            <text x="359" y="11" text-anchor="middle" fill="#f87171" font-size="10.5" font-weight="700" font-family="monospace">255-Reg Wall</text>
+
+            <!-- 8x8 bar (80 floats -> 90px) -->
+            <text x="8" y="47" fill="#f1f5f9" font-size="11.5" font-weight="700" font-family="monospace">8&times;8</text>
+            <rect x="72" y="30" width="360" height="24" rx="5" fill="#1e293b" stroke="#334155"/>
+            <rect x="72" y="30" width="72" height="24" rx="5" fill="#6366f1"/>
+            <rect x="144" y="30" width="18" height="24" fill="#38bdf8"/>
+            <text x="168" y="46" fill="#34d399" font-size="11" font-weight="700" font-family="monospace">80 floats &le; 255 &bull; 0B spill &bull; 58.1%</text>
+
+            <!-- 16x16 bar (288 floats -> 324px, crosses 359!) -->
+            <text x="8" y="95" fill="#f87171" font-size="11.5" font-weight="700" font-family="monospace">16&times;16</text>
+            <rect x="72" y="78" width="360" height="24" rx="5" fill="#1e293b" stroke="#f87171"/>
+            <rect x="72" y="78" width="287" height="24" rx="5" fill="#6366f1"/>
+            <rect x="359" y="78" width="37" height="24" rx="3" fill="#f87171"/>
+            <text x="80" y="94" fill="#ffffff" font-size="11" font-weight="700" font-family="monospace">acc[256] + regA[16] + regB[16] = 288</text>
+            <text x="364" y="118" fill="#f87171" font-size="10.5" font-weight="700" font-family="monospace">736 B SPILL! (9.4%)</text>
+
+            <!-- Legend -->
+            <text x="72" y="144" fill="#94a3b8" font-size="10.5" font-family="monospace">From sweep_patch.json (M=1,024): 16&times;16 overflows into slow local memory.</text>
+          </svg>
+        </div>
+
+        <!-- Point 2 Visual: K6 thin strip (144) vs K7 compact warp tile (96) -->
+        <div class="box stack" style="gap:8px;">
+          <div class="mat-label" style="margin-bottom:0;">
+            <strong style="color:var(--success);">2. Warp Tiling (<span class="mono">k7</span>): Same 64 Sums/Thr, 33% Fewer SMEM Reads</strong>
+            <span class="badge ok-tint">144 &rarr; 96 vals/step</span>
+          </div>
+          <svg viewBox="0 0 470 155" style="width:100%; height:auto;">
+            <!-- Left: K6 (16x128 strip inside 128x128) -->
+            <text x="115" y="13" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="700" font-family="monospace">Kernel 6: Warp 0 = 16&times;128 strip</text>
+            <!-- Bs highlight (128 wide) -->
+            <rect x="52" y="20" width="128" height="10" rx="2" fill="#fbbf24"/>
+            <text x="185" y="29" fill="#fbbf24" font-size="10" font-family="monospace">128 Bs</text>
+            <!-- As highlight (16 tall) -->
+            <rect x="34" y="36" width="10" height="14" rx="2" fill="#38bdf8"/>
+            <rect x="34" y="50" width="10" height="90" rx="2" fill="#1e293b" stroke="#334155"/>
+            <text x="28" y="47" text-anchor="end" fill="#38bdf8" font-size="10" font-family="monospace">16</text>
+            <!-- 128x128 tile -->
+            <rect x="52" y="36" width="128" height="104" rx="3" fill="#1e293b" stroke="#475569"/>
+            <rect x="52" y="36" width="128" height="14" fill="rgba(251,191,36,0.32)" stroke="#fbbf24" stroke-width="1.4"/>
+            <text x="116" y="152" text-anchor="middle" fill="#fbbf24" font-size="10.5" font-weight="700" font-family="monospace">16 + 128 = 144 SMEM vals</text>
+
+            <!-- Arrow -->
+            <text x="234" y="88" text-anchor="middle" fill="#94a3b8" font-size="16" font-weight="700">&rarr;</text>
+
+            <!-- Right: K7 (32x64 compact warp tile inside 128x128) -->
+            <text x="358" y="13" text-anchor="middle" fill="#34d399" font-size="11" font-weight="700" font-family="monospace">Kernel 7: Warp 0 = 32&times;64 tile</text>
+            <!-- Bs highlight (64 wide) -->
+            <rect x="294" y="20" width="64" height="10" rx="2" fill="#34d399"/>
+            <rect x="358" y="20" width="64" height="10" rx="2" fill="#1e293b" stroke="#334155"/>
+            <text x="427" y="29" fill="#34d399" font-size="10" font-family="monospace">64 Bs</text>
+            <!-- As highlight (32 tall) -->
+            <rect x="276" y="36" width="10" height="28" rx="2" fill="#38bdf8"/>
+            <rect x="276" y="64" width="10" height="76" rx="2" fill="#1e293b" stroke="#334155"/>
+            <text x="270" y="54" text-anchor="end" fill="#38bdf8" font-size="10" font-family="monospace">32</text>
+            <!-- 128x128 tile -->
+            <rect x="294" y="36" width="128" height="104" rx="3" fill="#1e293b" stroke="#475569"/>
+            <rect x="294" y="36" width="64" height="28" fill="rgba(52,211,153,0.32)" stroke="#34d399" stroke-width="1.4"/>
+            <text x="358" y="152" text-anchor="middle" fill="#34d399" font-size="10.5" font-weight="700" font-family="monospace">32 + 64 = 96 vals (&minus;33%)</text>
+          </svg>
+        </div>
+      </div>
+
+      <div class="box">
+        <table>
+          <thead>
+            <tr>
+              <th>Warp Tile (WM&times;WN)</th>
+              <th>Area</th>
+              <th>Warps/blk (NT)</th>
+              <th>Values/step (WM+WN)</th>
+              <th>Valid WNITER (WMITER)</th>
+              <th>Min Regs/thr (acc+A+B)</th>
+              <th>SM Pool Cap (65,536/NT)</th>
+            </tr>
+          </thead>
+          <tbody id="warp-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="callout" style="font-size:12px;">
+        <strong>What Problem 5 predicted vs what H100 actually cares about:</strong>
+        For a fixed area (e.g., <span class="mono">4,096</span>), squarer <span class="mono">64&times;64</span> asks for <span class="mono">128</span> SMEM values/step vs <span class="mono">160</span> for <span class="mono">32&times;128</span> or <span class="mono">128&times;32</span> (20% fewer). Yet SMEM has high bandwidth + broadcast, so in practice <strong>whether <span class="mono">regs</span> crosses a <span class="mono">blk/SM</span> threshold</strong> (e.g., <span class="mono">128</span> regs at <span class="mono">NT=256</span>, or <span class="mono">255</span> regs / spilling at <span class="mono">NT=128</span>) often matters much more!
+      </div>
+
+      <!-- Warp-Tiling Q&A Cards -->
+      <div class="grid-2">
+        <div class="box stack" style="gap:6px;">
+          <div class="bold" style="color:var(--success); font-size:12px;">Q1: Why do warp tiling if a bigger patch (e.g. <span class="mono">16&times;16</span>) cuts reads?</div>
+          <div class="muted" style="font-size:12px;">
+            <em>Note:</em> <strong>Block tile (<span class="mono">BM&times;BN</span>)</strong> controls HBM loads; <strong>patch (<span class="mono">TM&times;TN</span>)</strong> &amp; <strong>warp tile (<span class="mono">WM&times;WN</span>)</strong> control <strong>SMEM &rarr; register</strong> reads.
+          </div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)">Patch <span class="mono">16&times;16</span> hits the 255-reg wall:</strong> <span class="mono">acc[256] + regA[16] + regB[16] = 288 &gt; 255</span> &rarr; <span class="mono">736 B</span> spill, crashing <span class="mono">58.1% &rarr; 9.4%</span>.</li>
+            <li><strong style="color:var(--foreground)">Warp tiling cuts warp SMEM reads at safe registers:</strong> Reshaping Warp 0 from K6's thin <span class="mono">16&times;128</span> strip (<span class="mono">144</span> vals/step) into K7's compact <span class="mono">32&times;64</span> tile (<span class="mono">96</span> vals/step) cuts unique SMEM reads <strong>33%</strong> with the exact same <span class="mono">64</span> sums/thread.</li>
+          </ul>
+        </div>
+
+        <div class="box stack" style="gap:6px;">
+          <div class="bold" style="color:var(--chart-1); font-size:12px;">Q2: How do <span class="mono">BM&times;BN</span>, <span class="mono">WM&times;WN</span>, and <span class="mono">TM&times;TN</span> work together in Kernel 7?</div>
+          <ul class="tight muted">
+            <li><strong style="color:var(--foreground)"><span class="mono">BM &times; BN</span> (Block tile):</strong> Owned by 1 block; sets grid blocks &amp; HBM reuse.</li>
+            <li><strong style="color:var(--foreground)"><span class="mono">WM &times; WN</span> (Warp tile) &rarr; sets <span class="mono">NT</span>:</strong> <span class="mono">NT = 32 &times; (BM/WM) &times; (BN/WN)</span> (<span class="mono">TM, TN</span> are <em>not</em> in <span class="mono">NT</span>!).</li>
+            <li><strong style="color:var(--foreground)"><span class="mono">TM &times; TN</span> (Thread patch) &rarr; sets thread work &amp; regs:</strong> 32 lanes form one sub-tile (<span class="mono">32&middot;TM&middot;TN</span>); each thread repeats across <span class="mono">WMITER &times; WNITER = (WM&middot;WN) / (32&middot;TM&middot;TN)</span> sub-tiles.</li>
+          </ul>
+          <div class="code-box" style="font-size:11px; padding:7px 9px;">
+            <strong>Example (<span class="mono">128&times;128, WM=64, WN=64, TM=8, TN=4, WNITER=4</span>):</strong><br/>
+            &bull; <span class="hl">NT</span> = <span class="mono">32 &times; (128/64) &times; (128/64) = 4 warps = 128 threads</span><br/>
+            &bull; <span class="ty">Sub-tiles</span> = <span class="mono">4,096 / (32&times;32) = 4</span> (<span class="mono">WMITER=1, WNITER=4</span>) &rarr; <span class="nu">128 sums/thread</span> (<span class="mono">acc[8][16]</span>)
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 4: 11(b) WHY OUTLIERS HAPPEN ================= -->
+    <section id="panel-outliers" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>4. Problem 11(b): How the <span class="mono">regs</span> Column Explains Outliers</h2>
+          <p>Why two warp-tile configs with identical <span class="mono">WM &times; WN</span> (or even better <span class="mono">WM + WN</span>) can have wildly different speeds.</p>
+        </div>
+        <span class="badge warn-tint">Step-Function Occupancy Cliffs in 65,536 Regs/SM</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="box stack">
+          <div class="bold" style="color:var(--chart-1); font-size:12.5px;">Three Register Cliff Zones in <span class="mono">--knob warp</span></div>
+          <table>
+            <thead>
+              <tr><th>Group (NT)</th><th>Min Floats/thr</th><th>Occupancy Thresholds</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Area 1,024 (<span class="mono">NT=512</span>)</td><td>44</td><td><span class="mono">&le;64</span> &rarr; 2 blk/SM; <span style="color:var(--warning);">&gt;64 &rarr; 1 blk/SM</span></td></tr>
+              <tr><td>Area 2,048 (<span class="mono">NT=256</span>)</td><td>80–84</td><td><span class="mono">&le;128</span> &rarr; 2 blk/SM; <span style="color:var(--warning);">&gt;128 &rarr; 1 blk/SM</span></td></tr>
+              <tr><td>Area 4,096 (<span class="mono">NT=128</span>)</td><td>152–164</td><td><span class="mono">&le;255</span> &rarr; 2 blk/SM; <span style="color:var(--error);">&gt;255 &rarr; SPILL!</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout-warn stack" style="gap:6px;">
+          <div class="bold" style="color:var(--warning);">What to Look For in Your <span class="mono">plot.py</span> Table for 11(b):</div>
+          <ul class="tight">
+            <li><strong>Compare within the same area:</strong> Check if <span class="mono">64&times;64</span> (<span class="mono">128</span> vals/step) actually beats <span class="mono">32&times;128</span> or <span class="mono">128&times;32</span> (<span class="mono">160</span> vals/step) by ~20%, or if they are nearly tied.</li>
+            <li><strong>Spot the outliers:</strong> Look at the <span class="mono">regs</span>, <span class="mono">spill</span>, and <span class="mono">b/SM</span> columns. Any slow outlier (often <span class="mono">it=1</span> where <span class="mono">WMITER=4</span> needs <span class="mono">regA[32]</span> = 164+ floats, or an <span class="mono">NT=256</span> config whose <span class="mono">regs</span> nudged above <span class="mono">128</span>) either <strong>drops <span class="mono">blk/SM</span> in half</strong> or <strong>spills to local memory</strong>!</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= TAB 5: SOLVE ORDER ================= -->
+    <section id="panel-plan" class="tab-panel card hidden">
+      <div class="card-head">
+        <div>
+          <h2>5. Step-by-Step Plan to Solve Problem 11 (5 Points)</h2>
+          <p>No hand drawing required for Problem 11&mdash;run both sweeps and analyze using Problem 4(c) &amp; Problem 5.</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">11(a) &mdash; Run <span class="mono">--knob bk</span></span>
+            <span class="badge c1-tint">3 pts &bull; Modal H100</span>
+          </div>
+          <ul class="tight muted">
+            <li>Run <span class="mono">modal run a2.py::sweep --knob bk</span> and <span class="mono">python plot.py</span> &rarr; <span class="mono">figures/sweep_bk.png</span>.</li>
+            <li><strong>Falling side (<span class="mono">64&times;64</span>):</strong> Count copy rounds (<span class="mono">4,096/BK</span>), barriers (<span class="mono">2&times;</span> rounds), and copy-crew utilization (<span class="mono">64/128/256</span> <span class="mono">float4</span>s vs <span class="mono">256</span> threads).</li>
+            <li><strong>Rising side (<span class="mono">64&times;64</span>):</strong> Cite Problem 4(c)'s <span class="mono">(BK/4)</span>-way SMEM bank conflicts on transposed <span class="mono">As</span> stores (<span class="mono">4 &rarr; 8 &rarr; 16</span>-way).</li>
+            <li><strong>Missing <span class="mono">128&times;128, BK=64</span>:</strong> <span class="mono">4 &times; 64 &times; 256 = 64 KB &gt; 48 KB</span> static SMEM limit.</li>
+          </ul>
+        </div>
+
+        <div class="box stack">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <span class="bold">11(b) &mdash; Run <span class="mono">--knob warp</span></span>
+            <span class="badge ok-tint">2 pts &bull; Modal H100</span>
+          </div>
+          <ul class="tight muted">
+            <li>Run <span class="mono">modal run a2.py::sweep --knob warp</span> and <span class="mono">python plot.py</span> (prints the 11b table).</li>
+            <li>Compare whether squarer warp tiles (smaller <span class="mono">WM + WN</span> from Problem 5) move time as much as their value counts suggest.</li>
+            <li>Use the <span class="mono">regs</span>, <span class="mono">spill</span>, and <span class="mono">b/SM</span> columns to explain the slow outliers.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    const BKS = [4, 8, 16, 32, 64];
+    const K_DIM = 4096;
+
+    const WARP_SHAPES = [
+      { wm: 16, wn: 64 }, { wm: 32, wn: 32 }, { wm: 64, wn: 16 },
+      { wm: 16, wn: 128 }, { wm: 32, wn: 64 }, { wm: 64, wn: 32 }, { wm: 128, wn: 16 },
+      { wm: 32, wn: 128 }, { wm: 64, wn: 64 }, { wm: 128, wn: 32 }
+    ];
+
+    const state = {
+      tile: 64,   // 64 -> (64x64, 4x4), 128 -> (128x128, 8x8)
+      bk: 16,
+      selT: 0,    // selected thread t in Step-by-Step Unflatten & Transpose visualizer
+      tab: "bk"
+    };
+
+    function bkInfo(tile, bk) {
+      const bm = tile, bn = tile, p = tile === 64 ? 4 : 8;
+      const nt = (bm / p) * (bn / p); // 256 for both!
+      const rounds = K_DIM / bk;
+      const barriers = 2 * rounds;
+      const smemBytes = 4 * bk * (bm + bn);
+      const rejected = smemBytes > 48 * 1024;
+      const vecs = (bm * bk) / 4;
+      const conflictWay = bk / 4; // since bm = 64 or 128 is multiple of 32
+      return { bm, bn, p, bk, nt, rounds, barriers, smemBytes, rejected, vecs, conflictWay };
+    }
+
+    function renderControls() {
+      document.querySelectorAll('.tile-btn').forEach(b => b.classList.toggle('active', Number(b.dataset.tile) === state.tile));
+      document.querySelectorAll('.bk-btn').forEach(b => {
+        const v = Number(b.dataset.bk);
+        const info = bkInfo(state.tile, v);
+        b.classList.toggle('rejected', info.rejected);
+        b.classList.toggle('active', v === state.bk);
+      });
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('hidden', p.id !== `panel-${state.tab}`));
+    }
+
+    function renderStats() {
+      const info = bkInfo(state.tile, state.bk);
+      document.getElementById('st-rounds').textContent = `${info.rounds.toLocaleString()} rounds (${info.barriers.toLocaleString()} barriers)`;
+      document.getElementById('st-bank').textContent = `${info.conflictWay}-way ${info.conflictWay === 1 ? '(conflict-free)' : 'bank conflict'}`;
+      document.getElementById('st-bank').style.color = info.conflictWay >= 8 ? 'var(--error)' : (info.conflictWay >= 4 ? 'var(--warning)' : 'var(--success)');
+      document.getElementById('st-bank-sub').textContent = `BK/4 = ${info.conflictWay} lane${info.conflictWay > 1 ? 's' : ''} hit same bank`;
+
+      const smemKB = info.smemBytes / 1024;
+      const smemEl = document.getElementById('st-smem');
+      smemEl.textContent = `${smemKB} KB ${info.rejected ? '(> 48 KB!)' : '(valid)'}`;
+      smemEl.style.color = info.rejected ? 'var(--error)' : 'var(--foreground)';
+      document.getElementById('st-smem-sub').textContent = `4 × ${info.bk} × (${info.bm}+${info.bn}) = ${info.smemBytes.toLocaleString()} B`;
+
+      const pctActive = Math.min(100, Math.round((info.vecs / info.nt) * 100));
+      document.getElementById('st-crew').textContent = `${info.vecs} float4 (${pctActive}% active)`;
+      document.getElementById('st-crew-sub').textContent = `${(info.vecs / info.nt).toFixed(2)} float4/thread per array`;
+
+      document.getElementById('smem-banner').classList.toggle('hidden', !info.rejected);
+    }
+
+    function renderBKTable() {
+      const p = state.tile === 64 ? 4 : 8;
+      document.getElementById('bk-cfg-badge').textContent = `k6_${state.tile}x${state.tile}_bk${state.bk}_${p}x${p}`;
+
+      const tbody = document.getElementById('bk-tbody');
+      tbody.innerHTML = BKS.map(bk => {
+        const info = bkInfo(state.tile, bk);
+        const cls = ['row-click', bk === state.bk ? 'row-active' : '', info.rejected ? 'row-rej' : ''].filter(Boolean).join(' ');
+        const bankColor = info.conflictWay >= 8 ? 'var(--error)' : (info.conflictWay >= 4 ? 'var(--warning)' : 'var(--success)');
+        return `<tr class="${cls}" data-rowbk="${bk}">
+          <td>${bk}</td>
+          <td>${info.rounds.toLocaleString()}</td>
+          <td>${info.barriers.toLocaleString()}</td>
+          <td>${info.vecs} (${Math.min(100, Math.round(info.vecs / info.nt * 100))}%)</td>
+          <td style="color:${bankColor}; font-weight:700;">${info.conflictWay}-way</td>
+          <td>${info.smemBytes / 1024} KB ${info.rejected ? '(>48 KB!)' : ''}</td>
+        </tr>`;
+      }).join('');
+
+      tbody.querySelectorAll('tr[data-rowbk]').forEach(tr => {
+        tr.addEventListener('click', () => {
+          state.bk = Number(tr.dataset.rowbk);
+          updateAll();
+        });
+      });
+    }
+
+    function renderBanks() {
+      const way = state.bk / 4; // threads hitting each bank
+      const banksUsed = Math.min(32, 32 / way);
+      const counts = new Array(32).fill(0);
+      const firstLanes = Array.from({ length: 32 }, () => []);
+      for (let i = 0; i < 32; i++) {
+        const aRow = Math.floor(i / way);
+        const bank = aRow % 32;
+        counts[bank]++;
+        firstLanes[bank].push(i);
+      }
+
+      const badge = document.getElementById('bank-formula-badge');
+      badge.textContent = way === 1
+        ? '1-way (0 conflicts: 32 lanes → 32 banks)'
+        : `${way}-way conflict (lanes 0..${way - 1} → Bank 0)`;
+      badge.className = 'badge ' + (way >= 8 ? 'err-tint' : (way >= 4 ? 'warn-tint' : (way === 2 ? 'c1-tint' : 'ok-tint')));
+      document.getElementById('bank-summary-lbl').textContent = `${banksUsed} of 32 banks active • ${way} thread${way > 1 ? 's' : ''}/bank`;
+
+      const selRow = Math.floor(state.selT / way);
+      const selBank = selRow % 32;
+
+      let html = '';
+      for (let b = 0; b < 32; b++) {
+        const c = counts[b];
+        const cls = (c === 0 ? 'bank-0' : (c === 1 ? 'bank-1' : (c === 2 ? 'bank-2' : (c === 4 ? 'bank-4' : 'bank-hi')))) + (b === selBank ? ' bank-sel' : '');
+        const laneTxt = c === 0 ? 'idle' : (c === 1 ? `L${firstLanes[b][0]}` : `L${firstLanes[b][0]}..${firstLanes[b][c - 1]}`);
+        html += `<div class="bank-cell ${cls}">
+          <div style="font-size:10px; color:var(--muted-foreground);">B${b}</div>
+          <div style="font-size:12px; font-weight:700;">${c}×</div>
+          <div style="font-size:9.5px; opacity:0.85;">${laneTxt}</div>
+        </div>`;
+      }
+      document.getElementById('bank-grid').innerHTML = html;
+      renderTransposeTrace();
+    }
+
+    function renderTransposeTrace() {
+      const W = state.bk / 4; // float4 packets per row of A
+      const bm = state.tile;
+      const rowsShown = 4;
+      const maxT = Math.min(31, rowsShown * W - 1);
+      if (state.selT > maxT) state.selT = 0;
+
+      const t = state.selT;
+      const aRow = Math.floor(t / W);
+      const pkt = t % W;
+      const aCol = pkt * 4;
+      const addr0 = aCol * bm + aRow;
+      const bank = addr0 % 32;
+      const peerStart = aRow * W;
+      const peerEnd = peerStart + W - 1;
+
+      document.getElementById('t-badge').textContent = `t = ${t}`;
+      document.getElementById('a-pkts-lbl').textContent = `W = BK/4 = ${W}`;
+      document.getElementById('as-col-lbl').textContent = `col ${aRow} → Bank ${bank} (${W}-way)`;
+      document.getElementById('as-col-lbl').className = 'badge ' + (W >= 8 ? 'err-tint' : (W >= 4 ? 'warn-tint' : (W === 2 ? 'c1-tint' : 'ok-tint')));
+
+      document.getElementById('t-steps-box').innerHTML = `
+        <div><span class="hl">Step 1 (Unflatten 1D t=${t} with W = BK/4 = ${W}):</span>
+          <span class="mono">a_row = &lfloor;${t}/${W}&rfloor; = <strong>${aRow}</strong></span> &bull;
+          <span class="mono">pkt = ${t} % ${W} = <strong>${pkt}</strong></span> &bull;
+          <span class="mono">a_col = ${pkt} &times; 4 = <strong>${aCol}</strong></span>
+        </div>
+        <div><span class="ty">Step 2 (Read Row ${aRow} of Global A):</span>
+          <span class="mono">float4 tmp = A[row ${aRow}][cols ${aCol}..${aCol + 3}]</span>
+          <span class="muted">(threads t=${peerStart}..${peerEnd} read adjacent float4s across Row ${aRow} &rarr; coalesced!)</span>
+        </div>
+        <div><span class="nu">Step 3 (Write Col ${aRow} of Transposed As[${state.bk}][${bm}]):</span>
+          <span class="mono">As[${aCol}..${aCol + 3}][${aRow}] = tmp.{x,y,z,w}</span> &bull;
+          1st store addr = <span class="mono">${aCol}&times;${bm} + ${aRow} = ${addr0}</span> &rarr;
+          <strong style="color:${W >= 4 ? 'var(--error)' : 'var(--success)'};">Bank ${bank}</strong>
+          <span class="muted">(${W === 1 ? '0 conflicts' : `all ${W} threads t=${peerStart}..${peerEnd} hit Bank ${bank}!`})</span>
+        </div>
+      `;
+
+      // Render Global A packet grid (4 rows x W packets; cap visual columns at 8 if BK=64)
+      const colsShown = Math.min(W, 8);
+      const aGrid = document.getElementById('a-pkt-grid');
+      aGrid.style.gridTemplateColumns = `44px repeat(${colsShown}, minmax(0, 1fr))`;
+      let aHtml = `<div class="pkt-hdr">row\\pkt</div>`;
+      for (let p = 0; p < colsShown; p++) {
+        aHtml += `<div class="pkt-hdr">p${p} (${p * 4}..${p * 4 + 3})</div>`;
+      }
+      for (let r = 0; r < rowsShown; r++) {
+        aHtml += `<div class="pkt-hdr">r=${r}</div>`;
+        for (let p = 0; p < colsShown; p++) {
+          const tid = r * W + p;
+          const isSel = tid === t;
+          const isPeer = !isSel && r === aRow;
+          const cls = 'pkt-cell ' + (isSel ? 'pkt-active' : (isPeer ? 'pkt-row-peer' : ''));
+          aHtml += `<div class="${cls}" data-tid="${tid}">t=${tid}<div style="font-size:9px;opacity:0.8;">[${p * 4}..${p * 4 + 3}]</div></div>`;
+        }
+      }
+      if (W > 8) {
+        aHtml += `<div style="grid-column: 1 / -1; font-size:10.5px; color:var(--muted-foreground); text-align:center; padding-top:2px;">Showing first 8 of ${W} packets/row (packets p0..p${W - 1} all share row r=0..3)</div>`;
+      }
+      aGrid.innerHTML = aHtml;
+      aGrid.querySelectorAll('.pkt-cell').forEach(cell => {
+        cell.addEventListener('click', () => {
+          state.selT = Number(cell.dataset.tid);
+          renderBanks();
+        });
+      });
+
+      // Render Transposed As[BK][BM] (show up to 16 rows = 4 packet groups x 4 cols)
+      const asRowsShown = Math.min(state.bk, 16);
+      const asGrid = document.getElementById('as-trans-grid');
+      let asHtml = `<div class="pkt-hdr">As[r][c]</div>`;
+      for (let c = 0; c < 4; c++) {
+        const hi = c === aRow ? 'style="color:var(--warning);font-weight:700;"' : '';
+        asHtml += `<div class="pkt-hdr" ${hi}>c=${c} (B${c})</div>`;
+      }
+      for (let r = 0; r < asRowsShown; r++) {
+        asHtml += `<div class="pkt-hdr">r=${r}</div>`;
+        for (let c = 0; c < 4; c++) {
+          const ownerPkt = Math.floor(r / 4);
+          const ownerT = c * W + ownerPkt;
+          const isFirst = (c === aRow && r === aCol);
+          const isWrite = (c === aRow && r > aCol && r < aCol + 4);
+          const isPeer = (c === aRow && !isFirst && !isWrite);
+          const cls = 'as-cell ' + (isFirst ? 'as-first' : (isWrite ? 'as-write' : (isPeer ? 'as-peer' : '')));
+          const lbl = isFirst ? `t${t}.x` : (isWrite ? `t${t}.${['x','y','z','w'][r - aCol]}` : `t${ownerT}`);
+          asHtml += `<div class="${cls}">${lbl}</div>`;
+        }
+      }
+      if (state.bk > 16) {
+        asHtml += `<div style="grid-column: 1 / -1; font-size:10.5px; color:var(--muted-foreground); text-align:center; padding-top:2px;">Showing rows 0..15 of ${state.bk} (rows 0..${state.bk - 1} in col ${aRow} all map to Bank ${bank}!)</div>`;
+      }
+      asGrid.innerHTML = asHtml;
+    }
+
+    function renderWarpTable() {
+      const tbody = document.getElementById('warp-tbody');
+      tbody.innerHTML = WARP_SHAPES.map(({ wm, wn }) => {
+        const area = wm * wn;
+        const warps = (128 / wm) * (128 / wn);
+        const nt = warps * 32;
+        const perim = wm + wn;
+        const validIts = [];
+        const minRegs = [];
+        for (const it of [1, 2, 4]) {
+          const per = 32 * 8 * 4 * it; // 1024 * it
+          if (wn % it === 0 && area >= per && area % per === 0) {
+            const wmiter = area / per;
+            if (wm % wmiter === 0) {
+              const wsubm = wm / wmiter, wsubn = wn / it;
+              if (wsubm % 8 === 0 && wsubn % 4 === 0 && (wsubm / 8) * (wsubn / 4) === 32) {
+                validIts.push(`it=${it} (${wmiter}×${it})`);
+                minRegs.push(wmiter * it * 32 + wmiter * 8 + it * 4);
+              }
+            }
+          }
+        }
+        const regRange = minRegs.length === 1
+          ? `${minRegs[0]}`
+          : `${Math.min(...minRegs)}–${Math.max(...minRegs)}`;
+        const poolCap = Math.min(255, Math.floor(65536 / nt));
+        const isSquare = wm === wn;
+        return `<tr>
+          <td><strong>${wm}&times;${wn}</strong>${isSquare ? ' <span class="badge ok-tint" style="padding:0 4px;">sq</span>' : ''}</td>
+          <td>${area.toLocaleString()}</td>
+          <td>${warps}w (${nt})</td>
+          <td style="color:${isSquare ? 'var(--success)' : 'var(--foreground)'}; font-weight:${isSquare ? 700 : 400};">${perim}</td>
+          <td>${validIts.join(', ')}</td>
+          <td>${regRange}</td>
+          <td>${poolCap} regs/thr</td>
+        </tr>`;
+      }).join('');
+    }
+
+    function updateAll() {
+      renderControls();
+      renderStats();
+      renderBKTable();
+      renderBanks();
+    }
+
+    document.querySelectorAll('.tile-btn').forEach(b => b.addEventListener('click', () => { state.tile = Number(b.dataset.tile); updateAll(); }));
+    document.querySelectorAll('.bk-btn').forEach(b => b.addEventListener('click', () => { state.bk = Number(b.dataset.bk); state.selT = 0; updateAll(); }));
+    document.querySelectorAll('.tab-btn').forEach(b => b.addEventListener('click', () => { state.tab = b.dataset.tab; renderControls(); }));
+    document.getElementById('t-prev').addEventListener('click', () => {
+      const maxT = Math.min(31, 4 * (state.bk / 4) - 1);
+      state.selT = (state.selT - 1 + (maxT + 1)) % (maxT + 1);
+      renderBanks();
+    });
+    document.getElementById('t-next').addEventListener('click', () => {
+      const maxT = Math.min(31, 4 * (state.bk / 4) - 1);
+      state.selT = (state.selT + 1) % (maxT + 1);
+      renderBanks();
+    });
+    document.querySelectorAll('.demo-t-btn').forEach(b => b.addEventListener('click', () => {
+      state.tile = 64;
+      state.bk = 16;
+      state.selT = Number(b.dataset.demoT);
+      updateAll();
+    }));
+
+    renderWarpTable();
+    updateAll();
+  </script>
+</body>
+</html>
