@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Problem 12 (tune) — Autotune Search Space, Pruning &amp; Regret Matrix</title>
+  <style>
+    :root {
+      --background: #0f172a;
+      --card: #1e293b;
+      --content: #263348;
+      --border: #334155;
+      --foreground: #f1f5f9;
+      --muted-foreground: #94a3b8;
+      --primary: #6366f1;
+      --primary-foreground: #ffffff;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --error: #f87171;
+      --chart-1: #38bdf8;
+      --chart-2: #a78bfa;
+      --chart-3: #34d399;
+      --chart-4: #fbbf24;
+      --chart-5: #fb7185;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px 16px 40px;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: var(--font);
+      font-size: 13.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: var(--mono); }
+    .muted { color: var(--muted-foreground); }
+    .bold { font-weight: 700; }
+    .container { max-width: 1140px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+    .hidden { display: none !important; }
+
+    /* Header */
+    .header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .header h1 { margin: 0 0 2px; font-size: 19px; font-weight: 700; letter-spacing: -0.01em; }
+    .header p { margin: 0; font-size: 12px; color: var(--muted-foreground); }
+
+    /* Buttons & Tabs */
+    .pill-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 4px 9px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--content); color: var(--foreground);
+      font-family: var(--font); font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: all 130ms ease; white-space: nowrap;
+    }
+    .pill-btn:hover { border-color: var(--primary); }
+    .pill-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+    .pill-btn.mono { font-family: var(--mono); }
+
+    .tabs { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; white-space: nowrap; }
+    .tab-btn {
+      padding: 7px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground);
+      font-family: var(--font); transition: all 130ms ease; white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--foreground); border-color: var(--primary); }
+    .tab-btn.active { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
+
+    /* Cards & Boxes */
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 15px; display: flex; flex-direction: column; gap: 12px;
+    }
+    .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    .card-head h2 { margin: 0; font-size: 15px; font-weight: 700; }
+    .card-head p { margin: 2px 0 0; font-size: 12px; color: var(--muted-foreground); }
+
+    .box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 11px; overflow-x: auto;
+    }
+    .code-box {
+      background: var(--background); border: 1px solid var(--border);
+      border-radius: 9px; padding: 10px 12px; font-family: var(--mono); font-size: 11.5px;
+      line-height: 1.55; overflow-x: auto;
+    }
+
+    /* Layouts */
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 12px; align-items: start; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; align-items: start; }
+    .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; align-items: start; }
+    .stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+
+    /* Stats */
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+    .stat-card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; font-size: 12px;
+    }
+    .stat-val { font-family: var(--mono); font-weight: 700; font-size: 14px; margin-top: 2px; }
+    .stat-sub { font-family: var(--mono); font-size: 11px; color: var(--muted-foreground); margin-top: 2px; }
+
+    /* Badges & Callouts */
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 5px;
+      font-size: 11px; font-family: var(--mono); font-weight: 600; border: 1px solid var(--border);
+    }
+    .accent-tint { background: rgba(99, 102, 241, 0.28); border-color: var(--primary); color: var(--foreground); }
+    .c1-tint { background: rgba(56, 189, 248, 0.2); border-color: var(--chart-1); color: var(--foreground); }
+    .ok-tint { background: rgba(52, 211, 153, 0.2); border-color: var(--success); color: var(--success); }
+    .warn-tint { background: rgba(251, 191, 36, 0.18); border-color: var(--warning); color: var(--warning); }
+    .err-tint { background: rgba(248, 113, 113, 0.2); border-color: var(--error); color: var(--error); }
+
+    .callout {
+      background: rgba(99, 102, 241, 0.11); border: 1px solid rgba(99, 102, 241, 0.35);
+      border-radius: 8px; padding: 9px 12px; font-size: 12px;
+    }
+
+    /* Tables */
+    table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+    th, td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+    th { color: var(--muted-foreground); font-weight: 600; background: rgba(15, 23, 42, 0.45); }
+    th:first-child, td:first-child { text-align: left; }
+    tr:last-child td { border-bottom: none; }
+    tr.row-hl { background: rgba(52, 211, 153, 0.14); font-weight: 700; }
+    tr.row-err { background: rgba(248, 113, 113, 0.14); color: var(--error); }
+
+    /* Pipeline */
+    .pipe {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 8px;
+    }
+    .pipe-step {
+      background: var(--background); border: 1px solid var(--border); border-radius: 9px;
+      padding: 10px; display: flex; flex-direction: column; gap: 4px; position: relative;
+    }
+    .pipe-step .num {
+      font-family: var(--mono); font-size: 10.5px; font-weight: 700; color: var(--chart-1);
+      text-transform: uppercase; letter-spacing: 0.04em;
+    }
+    .pipe-step .title { font-weight: 700; font-size: 13px; }
+    .pipe-step .desc { font-size: 11.5px; color: var(--muted-foreground); }
+
+    /* Controls inside rule lab */
+    .param-row {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+      padding: 6px 8px; background: var(--background); border: 1px solid var(--border); border-radius: 8px;
+    }
+    .param-lbl { font-family: var(--mono); font-size: 11.5px; font-weight: 700; min-width: 58px; color: var(--chart-1); }
+
+    /* Rule status rows */
+    .rule-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 7px 10px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--background); font-size: 12px;
+    }
+    .rule-item.pass { border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.08); }
+    .rule-item.fail { border-color: rgba(248, 113, 113, 0.55); background: rgba(248, 113, 113, 0.12); }
+    .rule-item.warn { border-color: rgba(251, 191, 36, 0.5); background: rgba(251, 191, 36, 0.09); }
+
+    /* Regret matrix cell colors */
+    .rm-100 { background: rgba(52, 211, 153, 0.24); color: var(--success); font-weight: 700; }
+    .rm-hi  { background: rgba(56, 189, 248, 0.16); color: var(--foreground); }
+    .rm-mid { background: rgba(251, 191, 36, 0.16); color: var(--warning); }
+    .rm-lo  { background: rgba(248, 113, 113, 0.22); color: var(--error); font-weight: 700; }
+
+    /* 132-SM Grid (11 x 12) */
+    .sm-grid {
+      display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 3px;
+    }
+    .sm-cell {
+      aspect-ratio: 1.35; border-radius: 3px; border: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--mono); font-size: 9.5px; font-weight: 700;
+    }
+    .sm-idle { background: rgba(248, 113, 113, 0.18); border-color: rgba(248, 113, 113, 0.55); color: var(--error); }
+    .sm-low  { background: rgba(251, 191, 36, 0.22); border-color: var(--warning); color: var(--warning); }
+    .sm-full { background: rgba(52, 211, 153, 0.24); border-color: var(--success); color: var(--success); }
+    .sm-over { background: rgba(56, 189, 248, 0.24); border-color: var(--chart-1); color: var(--chart-1); }
+
+    input[type="range"] { accent-color: var(--primary); cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <!-- Header -->
+    <header class="header">
+      <div>
+        <h1>Problem 12 (<span class="mono">tune</span>): Autotune Search Space &amp; Regret Matrix</h1>
+        <p>Part D (12 pts) &bull; H100 SXM (<span class="mono">132 SMs, 65,536 regs/SM, 48 KB static SMEM</span>) &bull; <span class="mono">Y = XW</span> (<span class="mono">K=4,096, N=12,288, M &isin; {128, 1024, 8192}</span>)</p>
+      </div>
+      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+        <span class="badge accent-tint">Kernels: k6 &amp; k7</span>
+        <span class="badge warn-tint">Budget: &le; 600 configs</span>
+        <span class="badge c1-tint">~2 min / 100 configs (~$0.15)</span>
+      </div>
+    </header>
+
+    <!-- 4-Part Scope Banner -->
+    <section class="callout stack" style="gap:8px;">
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px;">
+        <strong>What Problem 12 Solves (4 Sub-Questions):</strong>
+        <span class="badge ok-tint">Goal: Find the best (k6/k7) config per shape + quantify cost of a single universal config</span>
+      </div>
+      <div class="grid-4" style="gap:8px; font-size:11.5px;">
+        <div class="box" style="padding:8px 10px;">
+          <strong style="color:var(--chart-1)">12(a) Search &amp; Prune (3 pts)</strong><br/>
+          Write <span class="mono">space()</span> &amp; <span class="mono">check()</span> in <span class="mono">tune.py</span>. Filter invalid/spilling configs to <span class="mono">&le; 600</span>. Report space size, per-rule drops, timed count.
+        </div>
+        <div class="box" style="padding:8px 10px;">
+          <strong style="color:var(--success)">12(b) Measure &amp; Top-5 (3 pts)</strong><br/>
+          Run <span class="mono">modal run a2.py::tune</span>. Report top 5 configs at each <span class="mono">M</span> with sizes, <span class="mono">threads</span>, <span class="mono">regs</span>, <span class="mono">blocks</span>, <span class="mono">blk/SM</span>.
+        </div>
+        <div class="box" style="padding:8px 10px;">
+          <strong style="color:var(--warning)">12(c) Regret Matrix (4 pts)</strong><br/>
+          <span class="mono">3&times;3</span> table of each winner run at all 3 shapes (% of shape's best). Find best worst-case single config + cuBLAS lesson.
+        </div>
+        <div class="box" style="padding:8px 10px;">
+          <strong style="color:var(--chart-2)">12(d) Why Winners Differ (2 pts)</strong><br/>
+          Prove with numbers why <span class="mono">M=128</span> winner &ne; <span class="mono">M=8,192</span> winner: <span class="mono">blocks vs 132 SMs</span>, <span class="mono">FMAs/copied</span>, <span class="mono">regs</span>, <span class="mono">blk/SM</span>.
+        </div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button data-tab="pipeline" class="tab-btn active">1. Pipeline &amp; Deliverables</button>
+      <button data-tab="rulelab" class="tab-btn">2. 12(a) Interactive check() Rule Lab</button>
+      <button data-tab="regret" class="tab-btn">3. 12(c) Regret Matrix &amp; Minimax</button>
+      <button data-tab="physics" class="tab-btn">4. 12(d) Why M=128 &ne; M=8,192</button>
+    </nav>
+
+    <!-- ==================== TAB 1: PIPELINE ==================== -->
+    <section id="tab-pipeline" class="stack">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>End-to-End Autotuning Flow</h2>
+            <p>How <span class="mono">tune.py</span>, <span class="mono">a2.py::tune</span>, and <span class="mono">plot.py</span> interact</p>
+          </div>
+          <span class="badge accent-tint">Laptop (prune) &rarr; H100 (compile + time) &rarr; Laptop (plot)</span>
+        </div>
+
+        <div class="pipe">
+          <div class="pipe-step">
+            <div class="num">Step 1 &bull; tune.py</div>
+            <div class="title"><span class="mono">space()</span></div>
+            <div class="desc">Yields candidate <span class="mono">(fam, params)</span> for <span class="mono">k6</span> (5 knobs) and <span class="mono">k7</span> (8 knobs).</div>
+          </div>
+          <div class="pipe-step">
+            <div class="num">Step 2 &bull; tune.py</div>
+            <div class="title"><span class="mono">check(fam, p)</span></div>
+            <div class="desc">Returns <span class="mono">None</span> (keep) or first broken rule name. Deduplicates &amp; counts drops per rule.</div>
+          </div>
+          <div class="pipe-step">
+            <div class="num">Step 3 &bull; a2.py</div>
+            <div class="title"><span class="mono">broken_rule()</span></div>
+            <div class="desc">Safety check before GPU launch. Warns if <span class="mono">check()</span> missed a hard rule. Enforces <span class="mono">&le; 600</span> limit.</div>
+          </div>
+          <div class="pipe-step">
+            <div class="num">Step 4 &bull; H100</div>
+            <div class="title"><span class="mono">measure_many()</span></div>
+            <div class="desc">Parallel <span class="mono">nvcc</span> &rarr; FP64 check &rarr; median &mu;s at <span class="mono">M=128, 1024, 8192</span> &rarr; saves <span class="mono">results/tune.json</span>.</div>
+          </div>
+          <div class="pipe-step">
+            <div class="num">Step 5 &bull; plot.py</div>
+            <div class="title"><span class="mono">tune()</span></div>
+            <div class="desc">Prints <span class="mono">3&times;3</span> regret matrix, minimax config, and plots <span class="mono">figures/tune.png</span>.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-head">
+            <h2>Two Kernel Families to Search</h2>
+            <span class="badge c1-tint">Exact params from a2.py</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>Family</th><th>Knobs</th><th>Threads (<span class="mono">NT</span>)</th><th>Thread Reg Est.</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><span class="badge c1-tint">k6</span></td>
+                <td><span class="mono">BM, BN, BK, TM, TN</span></td>
+                <td><span class="mono">(BM/TM)&middot;(BN/TN)</span></td>
+                <td><span class="mono">TM&middot;TN + TM + TN</span></td>
+              </tr>
+              <tr>
+                <td><span class="badge accent-tint">k7</span></td>
+                <td><span class="mono">BM, BN, BK, WM, WN, WNITER, TM, TN</span></td>
+                <td><span class="mono">32&middot;(BM/WM)&middot;(BN/WN)</span></td>
+                <td><span class="mono">(WM&middot;WN)/32 + WMITER&middot;TM + WNITER&middot;TN</span></td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="code-box">
+            <span class="muted">// k7 derived sizes (from k7_warptile.cu):</span><br/>
+            WMITER = (WM * WN) / (32 * TM * TN * WNITER)<br/>
+            WSUBM  = WM / WMITER &nbsp;&nbsp;|&nbsp;&nbsp; WSUBN = WN / WNITER<br/>
+            acc[WMITER * TM][WNITER * TN], regA[WMITER * TM], regB[WNITER * TN]
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Problem 9 Register Wall (Threshold Evidence)</h2>
+            <span class="badge warn-tint">Your H100 sweep_patch.json</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>k6 Patch (128&times;128)</th><th>Est. Regs</th><th>Actual Regs</th><th>Spill</th><th>blk/SM</th><th>M=8,192</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>4&times;4</td><td>24</td><td>64</td><td>0 B</td><td>1</td><td>35.3%</td></tr>
+              <tr><td>8&times;4 / 4&times;8</td><td>44</td><td>91</td><td>0 B</td><td>1</td><td>38.7%</td></tr>
+              <tr class="row-hl"><td>8&times;8 (sweet spot)</td><td>80</td><td>128</td><td>0 B</td><td>2</td><td>59.9%</td></tr>
+              <tr><td>16&times;8</td><td>152</td><td>179</td><td>0 B</td><td>2</td><td>46.4%</td></tr>
+              <tr><td>8&times;16</td><td>152</td><td>215</td><td>0 B</td><td>2</td><td>38.3%</td></tr>
+              <tr class="row-err"><td>16&times;16 (CLIFF)</td><td>288</td><td>255</td><td>736 B</td><td>4</td><td>11.6%</td></tr>
+            </tbody>
+          </table>
+          <div style="font-size:11.5px; color:var(--muted-foreground);">
+            Compiler adds <span class="mono">~40–90</span> overhead regs on top of <span class="mono">acc + regA + regB</span>. Hard limit = <span class="mono">255</span> regs/thread.
+            Threshold <span class="mono">est &le; 160</span> (keeps <span class="mono">8&times;8</span>=80, <span class="mono">8&times;16</span>=152, k7 <span class="mono">w64&times;64</span>=152; drops <span class="mono">16&times;16</span>=288).
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: 12(a) RULE LAB ==================== -->
+    <section id="tab-rulelab" class="stack hidden">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Interactive <span class="mono">check(fam, p)</span> Rule Evaluator</h2>
+            <p>Test any <span class="mono">k6</span> or <span class="mono">k7</span> config against every required rule in Problem 12(a)</p>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="muted" style="font-size:12px;">Family:</span>
+            <button data-fam="k6" class="pill-btn fam-btn mono active">k6</button>
+            <button data-fam="k7" class="pill-btn fam-btn mono">k7</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <!-- Parameter Selectors -->
+          <div class="stack">
+            <div class="param-row">
+              <span class="param-lbl">BM</span>
+              <div id="grp-BM" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+            </div>
+            <div class="param-row">
+              <span class="param-lbl">BN</span>
+              <div id="grp-BN" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+            </div>
+            <div class="param-row">
+              <span class="param-lbl">BK</span>
+              <div id="grp-BK" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+            </div>
+            <div class="param-row">
+              <span class="param-lbl">TM</span>
+              <div id="grp-TM" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+            </div>
+            <div class="param-row">
+              <span class="param-lbl">TN</span>
+              <div id="grp-TN" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+            </div>
+            <div id="k7-only" class="stack hidden">
+              <div class="param-row">
+                <span class="param-lbl">WM</span>
+                <div id="grp-WM" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+              </div>
+              <div class="param-row">
+                <span class="param-lbl">WN</span>
+                <div id="grp-WN" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+              </div>
+              <div class="param-row">
+                <span class="param-lbl">WNITER</span>
+                <div id="grp-WNITER" style="display:flex; gap:4px; flex-wrap:wrap;"></div>
+              </div>
+            </div>
+            <div class="param-row" style="justify-content:space-between;">
+              <span class="param-lbl" style="min-width:auto;">Reg Threshold</span>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <input id="reg-thresh" type="range" min="80" max="240" step="8" value="160" style="width:120px;" />
+                <span id="reg-thresh-val" class="mono bold" style="color:var(--warning);">&le; 160</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Rule Checklist Output -->
+          <div class="stack">
+            <div id="verdict-banner" class="rule-item pass" style="font-weight:700; font-size:13px;">
+              <span id="verdict-text">check() &rarr; None (KEEP)</span>
+              <span id="verdict-cid" class="mono">k6_128x128_bk16_8x8</span>
+            </div>
+            <div id="rules-list" class="stack" style="gap:6px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- GPU Budget Bar -->
+      <div class="card">
+        <div class="card-head">
+          <h2>GPU Cost &amp; Time Budget Calculator</h2>
+          <span class="badge warn-tint">Keep timed configs &le; 600</span>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:14px;">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="muted">Timed configs:</span>
+            <input id="budget-n" type="range" min="50" max="800" step="25" value="400" style="width:180px;" />
+            <span id="budget-n-val" class="mono bold">400</span>
+          </div>
+          <div class="stats" style="flex:1; min-width:300px;">
+            <div class="stat-card" style="padding:7px 10px;">
+              <div class="muted">Est. H100 Time</div>
+              <div id="budget-time" class="stat-val">~8.0 min</div>
+            </div>
+            <div class="stat-card" style="padding:7px 10px;">
+              <div class="muted">Est. Modal Cost</div>
+              <div id="budget-cost" class="stat-val">~$0.60</div>
+            </div>
+            <div class="stat-card" style="padding:7px 10px;">
+              <div class="muted"><span class="mono">a2.py --limit 600</span></div>
+              <div id="budget-ok" class="stat-val" style="color:var(--success);">Within limit</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 3: 12(c) REGRET MATRIX ==================== -->
+    <section id="tab-regret" class="stack hidden">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>What Is the <span class="mono">3 &times; 3</span> Regret Matrix?</h2>
+            <p>Each row = one shape's winner; each column = how fast it runs at shape <span class="mono">M</span> relative to that column's best</p>
+          </div>
+          <span class="badge accent-tint">share(w, M) = 100% &times; time(best[M], M) / time(w, M)</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="box">
+            <div style="font-size:12px; font-weight:700; margin-bottom:8px; display:flex; justify-content:space-between;">
+              <span>Preview Matrix (from your Part C <span class="mono">sweep_tile</span> &amp; <span class="mono">sweep_bk</span>)</span>
+              <span class="badge warn-tint">Preview only &mdash; real table from tune.json</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Winner at</th>
+                  <th>Preview Config</th>
+                  <th>M = 128</th>
+                  <th>M = 1,024</th>
+                  <th>M = 8,192</th>
+                  <th>Worst</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>M = 128</strong></td>
+                  <td>k6_64x64_bk16_4x4</td>
+                  <td class="rm-100">100.0%</td>
+                  <td class="rm-mid">78.3%</td>
+                  <td class="rm-mid">81.9%</td>
+                  <td class="rm-mid">78.3%</td>
+                </tr>
+                <tr>
+                  <td><strong>M = 1,024</strong></td>
+                  <td>k6_128x128_bk32_8x8</td>
+                  <td class="rm-mid">83.5%</td>
+                  <td class="rm-100">100.0%</td>
+                  <td class="rm-100">100.0%</td>
+                  <td class="rm-mid">83.5%</td>
+                </tr>
+                <tr>
+                  <td><strong>M = 8,192</strong></td>
+                  <td>k6_128x128_bk32_8x8</td>
+                  <td class="rm-mid">83.5%</td>
+                  <td class="rm-100">100.0%</td>
+                  <td class="rm-100">100.0%</td>
+                  <td class="rm-mid">83.5%</td>
+                </tr>
+                <tr class="row-hl">
+                  <td><strong>Minimax</strong></td>
+                  <td>k6_64x64_bk16_8x8</td>
+                  <td class="rm-hi">90.9%</td>
+                  <td class="rm-hi">94.7%</td>
+                  <td class="rm-hi">97.4%</td>
+                  <td class="rm-100">90.9%</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="stack">
+            <div class="box">
+              <strong style="color:var(--chart-1)">How <span class="mono">plot.py</span> Computes Minimax (Best Worst Case):</strong>
+              <div class="code-box" style="margin-top:6px;">
+                both = [x for x in recs if valid at all 3 shapes]<br/>
+                worst = max(both, key=lambda x: min(best[M] / t(x, M) for M))
+              </div>
+              <div style="font-size:11.5px; color:var(--muted-foreground); margin-top:6px;">
+                Every config valid at all 3 shapes gets a score = its <strong>lowest % of best</strong> across <span class="mono">{128, 1024, 8192}</span>.
+                The minimax config maximizes that floor (loss at shape <span class="mono">M</span> = <span class="mono">100% &minus; share</span>).
+              </div>
+            </div>
+
+            <div class="box">
+              <strong style="color:var(--success)">Library Design Lesson (cuBLAS):</strong>
+              <div style="font-size:12px; margin-top:4px;">
+                One fixed tile cannot win everywhere: a large-tile champion loses heavily at small <span class="mono">M</span> (idle SMs), and a small-tile champion loses at large <span class="mono">M</span> (extra HBM/L2 traffic).
+                Therefore cuBLAS ships a <strong>family of pre-compiled kernels + a runtime heuristic dispatch table</strong> keyed by <span class="mono">(M, N, K)</span>.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: 12(d) PHYSICS ==================== -->
+    <section id="tab-physics" class="stack hidden">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2>Why <span class="mono">M = 128</span> Winner &ne; <span class="mono">M = 8,192</span> Winner</h2>
+            <p>Interactive 132-SM occupancy &amp; 4-metric breakdown required by Problem 12(d)</p>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="muted" style="font-size:12px;">Shape M:</span>
+            <button data-m="128" class="pill-btn m-btn mono active">M = 128</button>
+            <button data-m="1024" class="pill-btn m-btn mono">M = 1,024</button>
+            <button data-m="8192" class="pill-btn m-btn mono">M = 8,192</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <!-- Small Tile -->
+          <div class="box stack">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="color:var(--warning)">Small Tile: <span class="mono">64&times;64, 4&times;4</span> (M=128 style)</strong>
+              <span id="sm-badge-small" class="badge ok-tint">0 SMs idle</span>
+            </div>
+            <div id="sm-grid-small" class="sm-grid"></div>
+            <div id="sm-meta-small" class="mono" style="font-size:11px; color:var(--muted-foreground);"></div>
+          </div>
+
+          <!-- Large Tile -->
+          <div class="box stack">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <strong style="color:var(--chart-1)">Large Tile: <span class="mono">128&times;128, 8&times;8</span> (M=8,192 style)</strong>
+              <span id="sm-badge-large" class="badge err-tint">36 SMs idle</span>
+            </div>
+            <div id="sm-grid-large" class="sm-grid"></div>
+            <div id="sm-meta-large" class="mono" style="font-size:11px; color:var(--muted-foreground);"></div>
+          </div>
+        </div>
+
+        <!-- 4 Required Metrics Table -->
+        <table>
+          <thead>
+            <tr>
+              <th>Required Metric (12d)</th>
+              <th>Formula</th>
+              <th>Small Tile (64&times;64, 4&times;4)</th>
+              <th>Large Tile (128&times;128, 8&times;8)</th>
+              <th>Effect</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. Blocks vs 132 SMs</strong></td>
+              <td><span class="mono">(M/BM)&middot;(12288/BN)</span></td>
+              <td id="cmp-blk-s">384 (2.91/SM)</td>
+              <td id="cmp-blk-l">96 (36 SMs idle!)</td>
+              <td id="cmp-blk-eff" style="color:var(--warning);">Small fills all 132 SMs</td>
+            </tr>
+            <tr>
+              <td><strong>2. FMAs / value copied</strong></td>
+              <td><span class="mono">BM&middot;BN / (BM + BN)</span></td>
+              <td>32.0 FMAs/float</td>
+              <td>64.0 FMAs/float</td>
+              <td style="color:var(--chart-1);">Large halves global traffic</td>
+            </tr>
+            <tr>
+              <td><strong>3. Registers / thread</strong></td>
+              <td><span class="mono">acc + regA + regB + ovh</span></td>
+              <td>64 regs (256 thr)</td>
+              <td>126 regs (256 thr)</td>
+              <td>Lower regs &rarr; more blk/SM</td>
+            </tr>
+            <tr>
+              <td><strong>4. Blocks per SM</strong></td>
+              <td><span class="mono">min(thr, reg, smem)</span></td>
+              <td>4 blk/SM (1024 thr)</td>
+              <td>2 blk/SM (512 thr)</td>
+              <td>Higher blk/SM hides latency</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // ---- Tab Switching ----
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const target = btn.dataset.tab;
+        ['pipeline', 'rulelab', 'regret', 'physics'].forEach(t => {
+          document.getElementById('tab-' + t).classList.toggle('hidden', t !== target);
+        });
+      });
+    });
+
+    // ---- Tab 2: Rule Lab ----
+    const OPTS = {
+      BM: [32, 64, 128, 256],
+      BN: [32, 64, 128, 256],
+      BK: [4, 8, 16, 32, 64],
+      TM: [2, 4, 8, 16],
+      TN: [4, 8, 16],
+      WM: [16, 32, 64, 128],
+      WN: [16, 32, 64, 128],
+      WNITER: [1, 2, 4]
+    };
+    const state = {
+      fam: 'k6',
+      BM: 128, BN: 128, BK: 16, TM: 8, TN: 8,
+      WM: 64, WN: 64, WNITER: 4,
+      regThresh: 160
+    };
+
+    function buildButtons() {
+      Object.keys(OPTS).forEach(k => {
+        const el = document.getElementById('grp-' + k);
+        el.innerHTML = '';
+        OPTS[k].forEach(v => {
+          const b = document.createElement('button');
+          b.className = 'pill-btn mono' + (state[k] === v ? ' active' : '');
+          b.textContent = v;
+          b.addEventListener('click', () => {
+            state[k] = v;
+            buildButtons();
+            evalRules();
+          });
+          el.appendChild(b);
+        });
+      });
+    }
+
+    document.querySelectorAll('.fam-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.fam = btn.dataset.fam;
+        if (state.fam === 'k7' && state.TN === 8) state.TN = 4;
+        document.querySelectorAll('.fam-btn').forEach(b => b.classList.toggle('active', b === btn));
+        document.getElementById('k7-only').classList.toggle('hidden', state.fam !== 'k7');
+        buildButtons();
+        evalRules();
+      });
+    });
+
+    document.getElementById('reg-thresh').addEventListener('input', e => {
+      state.regThresh = Number(e.target.value);
+      document.getElementById('reg-thresh-val').textContent = '\u2264 ' + state.regThresh;
+      evalRules();
+    });
+
+    function evalRules() {
+      const p = state;
+      const rules = [];
+      let nt = 0, regEst = 0, wmiter = 0, wsubm = 0, wsubn = 0;
+
+      // 1. Matrix divisibility (N=12288, K=4096, M in {128,1024,8192})
+      const divNK = (12288 % p.BN === 0) && (4096 % p.BK === 0);
+      const divM128 = (128 % p.BM === 0);
+      const divMAll = (1024 % p.BM === 0) && (8192 % p.BM === 0);
+      rules.push({
+        name: 'divides (matrix)',
+        status: !divNK || !divMAll ? 'fail' : (!divM128 ? 'warn' : 'pass'),
+        detail: !divM128
+          ? `BM=${p.BM} skips M=128 (runs 1024 & 8192 only)`
+          : `M%${p.BM}=0, N%${p.BN}=0, K%${p.BK}=0`
+      });
+
+      // 2. Vector alignment (float4)
+      const vecOk = (p.BM % 4 === 0) && (p.BN % 4 === 0) && (p.BK % 4 === 0) && (p.TN % 4 === 0) && (p.fam !== 'k6' || p.TM % 4 === 0);
+      rules.push({
+        name: 'vector (float4)',
+        status: vecOk ? 'pass' : 'fail',
+        detail: p.fam === 'k6'
+          ? `BM,BN,BK,TM,TN % 4 == 0 (TM=${p.TM}, TN=${p.TN})`
+          : `BM,BN,BK,TN % 4 == 0 (k7 allows TM=${p.TM})`
+      });
+
+      // 3. Tile / Warp geometry
+      if (p.fam === 'k6') {
+        const tileOk = (p.BM % p.TM === 0) && (p.BN % p.TN === 0);
+        nt = tileOk ? (p.BM / p.TM) * (p.BN / p.TN) : 0;
+        regEst = p.TM * p.TN + p.TM + p.TN;
+        rules.push({
+          name: 'divides (patches)',
+          status: tileOk ? 'pass' : 'fail',
+          detail: `BM/TM=${(p.BM/p.TM).toFixed(1)}, BN/TN=${(p.BN/p.TN).toFixed(1)}`
+        });
+      } else {
+        const divW = (p.BM % p.WM === 0) && (p.BN % p.WN === 0) && (p.WN % p.WNITER === 0);
+        const per = 32 * p.TM * p.TN * p.WNITER;
+        const perOk = divW && ((p.WM * p.WN) % per === 0) && (p.WM * p.WN >= per);
+        wmiter = perOk ? (p.WM * p.WN) / per : 0;
+        const wmOk = perOk && (p.WM % wmiter === 0);
+        wsubm = wmOk ? p.WM / wmiter : 0;
+        wsubn = wmOk ? p.WN / p.WNITER : 0;
+        const subOk = wmOk && (wsubm % p.TM === 0) && (wsubn % p.TN === 0) && ((wsubm / p.TM) * (wsubn / p.TN) === 32);
+        nt = divW ? 32 * (p.BM / p.WM) * (p.BN / p.WN) : 0;
+        regEst = wmOk ? (p.WM * p.WN) / 32 + wmiter * p.TM + p.WNITER * p.TN : 0;
+        rules.push({
+          name: 'warp geometry',
+          status: subOk ? 'pass' : 'fail',
+          detail: subOk
+            ? `WMITER=${wmiter}, subtile=${wsubm}\u00d7${wsubn} (32 lanes)`
+            : `WM\u00d7WN=${p.WM*p.WN} fails 32\u00b7TM\u00b7TN\u00b7WNITER=${per}`
+        });
+      }
+
+      // 4. Threads
+      const thrOk = (nt >= 32 && nt <= 1024 && nt % 32 === 0);
+      rules.push({
+        name: 'threads',
+        status: thrOk ? 'pass' : 'fail',
+        detail: `NT = ${nt} (need 32 \u2264 NT \u2264 1024, multiple of 32)`
+      });
+
+      // 5. Shared Memory
+      const smem = 4 * p.BK * (p.BM + p.BN);
+      const smemOk = smem <= 49152;
+      rules.push({
+        name: 'shared memory',
+        status: smemOk ? 'pass' : 'fail',
+        detail: `4\u00b7${p.BK}\u00b7(${p.BM}+${p.BN}) = ${(smem/1024).toFixed(1)} KB (\u2264 48.0 KB)`
+      });
+
+      // 6. Registers
+      const regOk = regEst > 0 && regEst <= p.regThresh;
+      rules.push({
+        name: 'registers',
+        status: regEst === 0 ? 'fail' : (regOk ? 'pass' : 'fail'),
+        detail: regEst === 0
+          ? 'N/A (invalid warp geometry)'
+          : `est = ${regEst} regs/thr (\u2264 ${p.regThresh} threshold; 255 HW limit)`
+      });
+
+      const firstFail = rules.find(r => r.status === 'fail');
+      const cid = p.fam === 'k6'
+        ? `k6_${p.BM}x${p.BN}_bk${p.BK}_${p.TM}x${p.TN}`
+        : `k7_${p.BM}x${p.BN}_bk${p.BK}_w${p.WM}x${p.WN}_it${p.WNITER}_${p.TM}x${p.TN}`;
+
+      const vb = document.getElementById('verdict-banner');
+      vb.className = 'rule-item ' + (firstFail ? 'fail' : 'pass');
+      document.getElementById('verdict-text').textContent = firstFail
+        ? `check() \u2192 "${firstFail.name}" (PRUNED)`
+        : 'check() \u2192 None (KEEP)';
+      document.getElementById('verdict-cid').textContent = cid;
+
+      const list = document.getElementById('rules-list');
+      list.innerHTML = rules.map(r => {
+        const badgeCls = r.status === 'pass' ? 'ok-tint' : (r.status === 'warn' ? 'warn-tint' : 'err-tint');
+        const tag = r.status === 'pass' ? 'PASS' : (r.status === 'warn' ? 'NOTE' : 'FAIL');
+        return `<div class="rule-item ${r.status}">
+          <div><strong class="mono">${r.name}</strong> <span class="muted" style="margin-left:6px; font-size:11.5px;">${r.detail}</span></div>
+          <span class="badge ${badgeCls}">${tag}</span>
+        </div>`;
+      }).join('');
+    }
+
+    // ---- Budget Calculator ----
+    document.getElementById('budget-n').addEventListener('input', e => {
+      const n = Number(e.target.value);
+      document.getElementById('budget-n-val').textContent = n;
+      document.getElementById('budget-time').textContent = `~${(n * 2 / 100).toFixed(1)} min`;
+      document.getElementById('budget-cost').textContent = `~$${(n * 0.15 / 100).toFixed(2)}`;
+      const okEl = document.getElementById('budget-ok');
+      okEl.textContent = n <= 600 ? 'Within limit' : 'Exceeds 600!';
+      okEl.style.color = n <= 600 ? 'var(--success)' : 'var(--error)';
+    });
+
+    // ---- Tab 4: 132-SM Grid ----
+    let currentM = 128;
+    function renderSMGrid(containerId, badgeId, metaId, BM, BN, blkPerSM) {
+      const blocks = (currentM / BM) * (12288 / BN);
+      const grid = document.getElementById(containerId);
+      grid.innerHTML = '';
+      const base = Math.floor(blocks / 132);
+      const rem = blocks % 132;
+      let idle = 0;
+      for (let i = 0; i < 132; i++) {
+        const b = base + (i < rem ? 1 : 0);
+        if (b === 0) idle++;
+        const cell = document.createElement('div');
+        let cls = 'sm-over';
+        if (b === 0) cls = 'sm-idle';
+        else if (b < blkPerSM) cls = 'sm-low';
+        else if (b === blkPerSM) cls = 'sm-full';
+        cell.className = 'sm-cell ' + cls;
+        cell.textContent = b;
+        grid.appendChild(cell);
+      }
+      const waves = blocks / (132 * blkPerSM);
+      const badge = document.getElementById(badgeId);
+      if (idle > 0) {
+        badge.className = 'badge err-tint';
+        badge.textContent = `${idle}/132 SMs idle`;
+      } else if (waves < 1) {
+        badge.className = 'badge warn-tint';
+        badge.textContent = `${waves.toFixed(2)} waves (underfilled)`;
+      } else {
+        badge.className = 'badge ok-tint';
+        badge.textContent = `${waves.toFixed(1)} full waves`;
+      }
+      document.getElementById(metaId).textContent =
+        `blocks=${blocks.toLocaleString()} | blk/SM cap=${blkPerSM} | ${blocks >= 132 ? (blocks/132).toFixed(1) + ' blk/SM avg' : blocks + '/132 active SMs'}`;
+    }
+
+    function updatePhysics() {
+      renderSMGrid('sm-grid-small', 'sm-badge-small', 'sm-meta-small', 64, 64, 4);
+      renderSMGrid('sm-grid-large', 'sm-badge-large', 'sm-meta-large', 128, 128, 2);
+      const bs = (currentM / 64) * (12288 / 64);
+      const bl = (currentM / 128) * (12288 / 128);
+      document.getElementById('cmp-blk-s').textContent = `${bs.toLocaleString()} (${(bs/132).toFixed(1)}/SM)`;
+      document.getElementById('cmp-blk-l').textContent = bl < 132
+        ? `${bl} (${132 - bl} SMs idle!)`
+        : `${bl.toLocaleString()} (${(bl/132).toFixed(1)}/SM)`;
+      document.getElementById('cmp-blk-eff').textContent = bl < 132
+        ? 'Small fills all 132 SMs; Large wastes 27% of GPU'
+        : 'Both saturate 132 SMs; Large wins via 2\u00d7 global AI';
+    }
+
+    document.querySelectorAll('.m-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        currentM = Number(btn.dataset.m);
+        document.querySelectorAll('.m-btn').forEach(b => b.classList.toggle('active', b === btn));
+        updatePhysics();
+      });
+    });
+
+    buildButtons();
+    evalRules();
+    updatePhysics();
+  </script>
+</body>
+</html>
